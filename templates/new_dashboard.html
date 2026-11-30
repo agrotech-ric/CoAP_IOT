@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>IOT Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         html {
@@ -681,9 +682,21 @@
 <body>
 
 <header class="app-header">
-    <button class="burger-btn" aria-label="Open menu">
-        <span></span><span></span><span></span>
-    </button>
+    <!-- Сайд-меню -->
+  <div id="sideMenu" class="side-menu">
+    <button id="closeMenu" class="close-btn" aria-label="Close menu">×</button>
+    <nav class="side-nav">
+      <ul>
+        <li><a href="/dashboard-new">Dashboard</a></li>
+        <li><a href="/history">Manage</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <!-- Ваша остальная разметка -->
+  <button class="burger-btn" aria-label="Open menu">
+    <span></span><span></span><span></span>
+  </button>
     <h1 class="header-title">IOT Dashboard</h1>
 </header>
 
@@ -694,7 +707,8 @@
             <div class="title">Date</div>
             <div class="content">
                 <select name="date-select">
-                    <option>30-March-2025</option>
+                    <option>13-May-2025</option>
+                    <option>14-May-2025</option>
                 </select>
             </div>
         </div>
@@ -972,7 +986,7 @@
 </div>
 
 <footer class="app-footer">
-    Last updated 10.4.2025, 17:03
+    Last updated 14.5.2025, 10:02
 </footer>
 
 <script>
@@ -1015,8 +1029,17 @@
                 pointBackgroundColor: chartColor,
                 pointBorderColor: '#fff',
                 pointHoverRadius: 6,
-                pointRadius: 4,
-            }]
+                pointRadius: 3,
+            },
+            {
+        label: 'Prediction Humidity',
+        data: ['18', '19', '20'],         // сюда — data.temperature_data_prediction
+        borderColor: 'rgb(255,195,0)',
+        backgroundColor: 'rgb(198,150,0)',
+        tension: 0.3,
+                showLine: true,
+        pointRadius: 3,
+      }]
         },
         options: {
             ...defaultChartOptions,
@@ -1041,10 +1064,20 @@
                 pointBackgroundColor: chartColor,
                 pointBorderColor: '#fff',
                 pointHoverRadius: 6,
-                pointRadius: 4,
-            }]
+                pointRadius: 3,
+            },
+            {
+        label: 'Prediction Temprerature',
+        data: ['18', '19', '20'],         // сюда — data.temperature_data_prediction
+        borderColor: 'rgb(255,195,0)',
+        backgroundColor: 'rgb(198,150,0)',
+        tension: 0.3,
+                showLine: true,
+        pointRadius: 3,
+      }]
         },
         options: {
+
             ...defaultChartOptions,
             scales: {
                 x: {...defaultChartOptions.scales.x},
@@ -1337,15 +1370,28 @@
                 if (temperatureChartupdater) {
                         // Clear existing data
                         temperatureChartupdater.data.labels = [];
-                        temperatureChartupdater.data.datasets[0].data = [];
-
+  temperatureChartupdater.data.datasets.forEach(ds => ds.data = []);
                         // Add new data points
                         data.temperature_data.forEach(point => {
-                            const date = new Date(point.timestamp);
-                            const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                            temperatureChartupdater.data.labels.push(time);
-                            temperatureChartupdater.data.datasets[0].data.push(point.air_temperature);
-                        });
+    const time = new Date(point.timestamp)
+                   .toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+    temperatureChartupdater.data.labels.push(time);
+
+    // реальная серия
+    temperatureChartupdater.data.datasets[0].data.push(point.air_temperature);
+    // в прогнозе пока пусто
+    temperatureChartupdater.data.datasets[1].data.push(null);
+  });
+                        data.temperature_data_prediction.forEach(point => {
+    const time = new Date(point.timestamp)
+                   .toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+    temperatureChartupdater.data.labels.push(time);
+
+    // у реальных данных нет значений на этой части
+    temperatureChartupdater.data.datasets[0].data.push(null);
+    // а в прогнозе кладём значение (замените .predicted_temperature на реальное имя поля)
+    temperatureChartupdater.data.datasets[1].data.push(point.forecast_temperature);
+  });
 
                         temperatureChartupdater.update();
                     }
@@ -1359,14 +1405,25 @@
                                     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
                                 }),
                                 datasets: [{
-                                    label: 'Humidity',
+                                    label: 'Real Temperature',
                                     data: data.temperature_data.map(point => point.air_temperature),
                                     borderColor: 'rgba(75, 192, 192, 1)',
                                     borderWidth: 1,
                                     fill: false
-                                }]
+                                },
+                                {
+                                    label: 'Prediction Temperature',
+                                    data: [],         // сюда — data.temperature_data_prediction
+                                    borderColor: 'rgba(255, 99, 132, 1)',
+                                    backgroundColor: 'rgba(255, 99, 132, 0.2)',
+                                    borderDash: [5, 5],
+                                    tension: 0.3,
+                                    showLine: true,
+                                    pointRadius: 3,
+                                  }]
                             },
                             options: {
+                                spanGaps: true,
                                 scales: {
                                     y: {
                                         beginAtZero: false,
@@ -1394,15 +1451,25 @@
                 if (humisityChartupdater) {
                         // Clear existing data
                         humisityChartupdater.data.labels = [];
-                        humisityChartupdater.data.datasets[0].data = [];
-
-                        // Add new data points
+  humisityChartupdater.data.datasets.forEach(ds => ds.data = []);
+console.log('Data:', data);
                         data.humidity_data.forEach(point => {
-                            const date = new Date(point.timestamp);
-                            const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                            humisityChartupdater.data.labels.push(time);
-                            humisityChartupdater.data.datasets[0].data.push(point.air_humidity);
-                        });
+    const time = new Date(point.timestamp)
+      .toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+    humisityChartupdater.data.labels.push(time);
+    humisityChartupdater.data.datasets[0].data.push(point.air_humidity);
+    // в прогнозе пусто
+    humisityChartupdater.data.datasets[1].data.push(null);
+  });
+                        data.humidity_data_prediction.forEach(point => {
+    const time = new Date(point.timestamp)
+      .toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+    humisityChartupdater.data.labels.push(time);
+    // в реальных данных — null
+    humisityChartupdater.data.datasets[0].data.push(null);
+    // кладём прогнозное значение (замените на своё поле, например point.predicted_humidity)
+    humisityChartupdater.data.datasets[1].data.push(point.forecast_humidity);
+  });
 
                         humisityChartupdater.update();
                     }
@@ -1464,9 +1531,9 @@
   .invisible-big-button {
     position: fixed;
     left: 0;
-    top: 0;
-    width: 100%;
-    height: 100%;
+    bottom: 10px;
+    width: 100px;
+    height: 100px;
     z-index: 99999999;
   }
 </style>
@@ -1478,6 +1545,40 @@
         });
     }
   });
+</script>
+<script>
+  // в самом верху script.js, после DOMContentLoaded
+document.addEventListener('DOMContentLoaded', () => {
+  const burger   = document.querySelector('.burger-btn');
+  const sideMenu = document.getElementById('sideMenu');
+  const closeBtn = document.getElementById('closeMenu');
+
+  if (burger && sideMenu && closeBtn) {
+    // открываем меню
+    burger.addEventListener('click', () => {
+      sideMenu.classList.add('open');
+    });
+    // закрываем меню
+    closeBtn.addEventListener('click', () => {
+      sideMenu.classList.remove('open');
+    });
+    // закрыем по клику вне меню (опционально)
+    sideMenu.addEventListener('click', e => {
+      if (e.target === sideMenu) {
+        sideMenu.classList.remove('open');
+      }
+    });
+  }
+   const links = document.querySelectorAll('.side-nav a');
+  links.forEach(link => {
+    // сравниваем href без query-строки
+    const url = new URL(link.href);
+    if (url.pathname === window.location.pathname) {
+      link.classList.add('active');
+    }
+  });
+});
+
 </script>
 </body>
 </html>

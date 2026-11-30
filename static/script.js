@@ -1,60 +1,102 @@
 Chart.defaults.color = 'white';
 
+const API_URL = 'http://10.1.10.144:5000/api';
+let data = [];
+
 // Temporary Data
-const data = [
-  { timestamp: '4.04.2025, 4:00 PM', date: '3.04', floor: 1, plant: 'Mongoose', stage: 'seed planting', height: 0, leafColor: '-', humidity: 92, temperature: 26.0, notes: 'text text text' },
-  { timestamp: '5.04.2025, 4:00 PM', date: '4.04', floor: 1, plant: 'Basil', stage: 'sprouting', height: 2, leafColor: 'light green', humidity: 93, temperature: 25.5, notes: 'Leafs visible' },
-  { timestamp: '6.04.2025, 4:00 PM', date: '5.04', floor: 2, plant: 'Arugula', stage: 'leaf development', height: 5, leafColor: 'green', humidity: 90, temperature: 25.7, notes: 'Good growth' },
-  { timestamp: '7.04.2025, 4:00 PM', date: '6.04', floor: 1, plant: 'Tarragon', stage: 'flowering', height: 3, leafColor: 'yellow', humidity: 89, temperature: 25.8, notes: 'Flowering starts' },
-  { timestamp: '8.04.2025, 4:00 PM', date: '7.04', floor: 2, plant: 'Arugula', stage: 'leaf development', height: 4, leafColor: 'orange', humidity: 91, temperature: 25.6, notes: 'Leaf color changing' },
-  { timestamp: '9.04.2025, 4:00 PM', date: '8.04', floor: 1, plant: 'Beetroot Bordeaux', stage: 'end of cycle', height: 6, leafColor: 'dark green', humidity: 88, temperature: 25.4, notes: 'Harvest ready' },
+// const data = [
+//   { timestamp: '4.04.2025, 4:00 PM', date: '3.04', floor: 1, plant: 'Mongoose', stage: 'seed planting', height: 0, leafColor: '-', humidity: 92, temperature: 26.0, notes: 'text text text' },
+//   { timestamp: '5.04.2025, 4:00 PM', date: '4.04', floor: 1, plant: 'Basil', stage: 'sprouting', height: 2, leafColor: 'light green', humidity: 93, temperature: 25.5, notes: 'Leafs visible' },
+//   { timestamp: '6.04.2025, 4:00 PM', date: '5.04', floor: 2, plant: 'Arugula', stage: 'leaf development', height: 5, leafColor: 'green', humidity: 90, temperature: 25.7, notes: 'Good growth' },
+//   { timestamp: '7.04.2025, 4:00 PM', date: '6.04', floor: 1, plant: 'Tarragon', stage: 'flowering', height: 3, leafColor: 'yellow', humidity: 89, temperature: 25.8, notes: 'Flowering starts' },
+//   { timestamp: '8.04.2025, 4:00 PM', date: '7.04', floor: 2, plant: 'Arugula', stage: 'leaf development', height: 4, leafColor: 'orange', humidity: 91, temperature: 25.6, notes: 'Leaf color changing' },
+//   { timestamp: '9.04.2025, 4:00 PM', date: '8.04', floor: 1, plant: 'Beetroot Bordeaux', stage: 'end of cycle', height: 6, leafColor: 'dark green', humidity: 88, temperature: 25.4, notes: 'Harvest ready' },
+//
+//   // Duplicate entries for testing
+//   ...new Array(5).fill().map((_, i) => ({
+//     timestamp: `10.04.2025, 4:00 PM`,
+//     date: '9.04',
+//     floor: 1,
+//     plant: 'Mongoose',
+//     stage: 'seed planting',
+//     height: 0,
+//     leafColor: '-',
+//     humidity: 92,
+//     temperature: 26.0,
+//     notes: `text ${i}`
+//   }))
+// ];
 
-  // Duplicate entries for testing
-  ...new Array(5).fill().map((_, i) => ({
-    timestamp: `10.04.2025, 4:00 PM`,
-    date: '9.04',
-    floor: 1,
-    plant: 'Mongoose',
-    stage: 'seed planting',
-    height: 0,
-    leafColor: '-',
-    humidity: 92,
-    temperature: 26.0,
-    notes: `text ${i}`
-  }))
-];
 
-
-//  Pagination and Table Rendering
 const rowsPerPage = 8;
 let currentPage = 1;
 
-function renderTable(filtered = data) {
-  const tbody = document.querySelector("#dataTable tbody");
-  tbody.innerHTML = "";
 
-  const start = (currentPage - 1) * rowsPerPage;
-  const paginatedData = filtered.slice(start, start + rowsPerPage);
-
-  paginatedData.forEach(entry => {
-    const row = `
-      <tr>
-        <td>${entry.timestamp}</td>
-        <td>${entry.date}</td>
-        <td>${entry.floor}</td>
-        <td>${entry.plant}</td>
-        <td>${entry.stage}</td>
-        <td>${entry.height}</td>
-        <td>${entry.leafColor}</td>
-        <td>${entry.humidity}</td>
-        <td>${entry.temperature}</td>
-        <td>${entry.notes}</td>
-      </tr>
-    `;
-    tbody.insertAdjacentHTML('beforeend', row);
-  });
+function formatLocalDate(iso) {
+  if (!iso) return '';
+  const d  = new Date(iso);
+  const yy = d.getFullYear();
+  const mm = String(d.getMonth()+1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
 }
 
+
+async function fetchData() {
+  try {
+    const res = await fetch(`${API_URL}/plants`);
+    if (!res.ok) throw new Error(`Ошибка ${res.status}`);
+    const raw = await res.json();
+    console.log('raw response[0]:', raw[0]);  // см. реальные ключи в консоли
+    // маппим в поля, которые ждёт таблица
+    data = raw.map(item => ({
+      timestamp:   formatDateTime(item.recorded_date),
+      date:        formatLocalDate(item.seeding_date),
+      floor:       item.floor       || '',
+      plant:       item.name        || '',
+      stage:       item.growth_days != null ? item.growth_days : '',
+      height:      item.height      != null ? item.height : '',
+      leafColor:   item.leaf_color  || '',
+      humidity:    item.humidity    || '',
+      temperature: item.temperature || '',
+      notes:       item.description || '',
+    }));
+  } catch (err) {
+    console.error(err);
+    data = [];
+  }
+}
+
+// simple helpers
+function formatDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleString();
+}
+
+// 2) рендер таблицы
+function renderTable(filtered = data) {
+  const tbody = document.querySelector('#dataTable tbody');
+  tbody.innerHTML = '';
+  const start = (currentPage - 1) * rowsPerPage;
+  const pageData = filtered.slice(start, start + rowsPerPage);
+  pageData.forEach(item => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${item.timestamp}</td>
+      <td>${item.date}</td>
+      <td>${item.floor}</td>
+      <td>${item.plant}</td>
+      <td>${item.stage}</td>
+      <td>${item.height}</td>
+      <td>${item.leafColor}</td>
+      <td>${item.humidity}</td>
+      <td>${item.temperature}</td>
+      <td>${item.notes}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
 function renderPagination(filtered = data) {
   const pagination = document.getElementById('pagination');
   pagination.innerHTML = '';
@@ -194,11 +236,11 @@ function createCharts() {
 
   leafColorChart = new Chart(document.getElementById('leafColorChart'), {
     type: 'pie',
-    data: { 
-      labels: [], 
-      datasets: [{ label: 'Leaf Colors', data: [], backgroundColor: [] }] 
+    data: {
+      labels: [],
+      datasets: [{ label: 'Leaf Colors', data: [], backgroundColor: [] }]
     },
-    options: { 
+    options: {
       responsive: true,
       plugins: {
         legend: {
@@ -206,15 +248,15 @@ function createCharts() {
           labels: {
             boxWidth: 20,
             padding: 10,
-            maxWidth: 100 
+            maxWidth: 100
           },
           align: 'center',
-          position: 'top' 
+          position: 'top'
         }
       }
     }
   });
-  
+
 
   growthStageChart = new Chart(document.getElementById('growthStageChart'), {
     type: 'bar',
@@ -227,7 +269,7 @@ function createCharts() {
     data: { labels: [], datasets: [{ label: 'Height Over Time', data: [], borderColor: chartColor, tension: 0.3 }] },
     options: { responsive: true }
   });
-  
+
 }
 
 
@@ -365,10 +407,12 @@ function populateFilters() {
 
 
 // Initialize Page
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  await fetchData();
+  renderTable();
+  renderPagination();
   createCharts();
   populateFilters();
   extractAnalyticsData();
-  renderTable();
-  renderPagination();
+
 });

@@ -12,14 +12,26 @@
   <div class="container">
     <header>
       <div class="user-bar">
-        <button class="burger-btn" aria-label="Open menu">
-          <span></span><span></span><span></span>
-        </button>
+        <!-- Сайд-меню -->
+  <div id="sideMenu" class="side-menu">
+    <button id="closeMenu" class="close-btn" aria-label="Close menu">×</button>
+    <nav class="side-nav">
+      <ul>
+        <li><a href="/dashboard-new">Dashboard</a></li>
+        <li><a href="/history">Manage</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <!-- Ваша остальная разметка -->
+  <button class="burger-btn" aria-label="Open menu">
+    <span></span><span></span><span></span>
+  </button>
         <div class="user-info">
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="white" viewBox="0 0 24 24">
             <path d="M12 2C9.24 2 7 4.24 7 7s2.24 5 5 5 5-2.24 5-5S14.76 2 12 2zm0 14c-4.33 0-8 2.17-8 4v2h16v-2c0-1.83-3.67-4-8-4z"/>
           </svg>
-          <h3>User User</h3>
+          <h3 id="user-name">User User</h3>
         </div>
       </div>      
       <h1>Journal Form History</h1>
@@ -92,6 +104,56 @@
       </main>      
   </div>
 
+  <script>
+  document.addEventListener('DOMContentLoaded', () => {
+    // читаем из localStorage
+    const firstName = localStorage.getItem('firstName') || '';
+    const lastName  = localStorage.getItem('lastName')  || '';
+
+    const nameElem = document.getElementById('user-name');
+    const fullName = `${firstName} ${lastName}`.trim();
+
+    // если есть хоть одно имя — показываем его, иначе оставляем дефолт
+    if (fullName) {
+      nameElem.textContent = fullName;
+    }
+  });
+</script>
+<script>
+  // в самом верху script.js, после DOMContentLoaded
+document.addEventListener('DOMContentLoaded', () => {
+  const burger   = document.querySelector('.burger-btn');
+  const sideMenu = document.getElementById('sideMenu');
+  const closeBtn = document.getElementById('closeMenu');
+
+  if (burger && sideMenu && closeBtn) {
+    // открываем меню
+    burger.addEventListener('click', () => {
+      sideMenu.classList.add('open');
+    });
+    // закрываем меню
+    closeBtn.addEventListener('click', () => {
+      sideMenu.classList.remove('open');
+    });
+    // закрыем по клику вне меню (опционально)
+    sideMenu.addEventListener('click', e => {
+      if (e.target === sideMenu) {
+        sideMenu.classList.remove('open');
+      }
+    });
+  }
+   const links = document.querySelectorAll('.side-nav a');
+  links.forEach(link => {
+    // сравниваем href без query-строки
+    const url = new URL(link.href);
+    if (url.pathname === window.location.pathname) {
+      link.classList.add('active');
+    }
+  });
+});
+
+</script>
   <script src="../static/script.js"></script>
+
 </body>
 </html>

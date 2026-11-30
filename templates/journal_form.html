@@ -185,6 +185,47 @@
       background-color: #246b77;
     }
 
+    .type-btns {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+    .type-btn {
+      background-color: #2d8a99;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 10px;
+      color: black;
+      font-family: monospace;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 0 5px rgba(0,0,0,0.7);
+      transition: background-color 0.2s;
+    }
+    .type-btn:hover {
+      background-color: #246b77;
+    }
+    .type-btn.active {
+      outline: 2px solid #fff;
+    }
+    /* Класс для скрытия секций формы */
+    .hidden {
+      display: none;
+    }
+
+    .form-group select {
+      flex-grow: 1;
+      padding: 14px;
+      border: none;
+      border-radius: 14px;
+      background-color: #121212;
+      color: #aaa;
+      font-family: monospace;
+      font-style: italic;
+      width: 100%;
+    }
+
   </style>
 </head>
 <body>
@@ -197,7 +238,7 @@
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="white" viewBox="0 0 24 24">
             <path d="M12 2C9.24 2 7 4.24 7 7s2.24 5 5 5 5-2.24 5-5S14.76 2 12 2zm0 14c-4.33 0-8 2.17-8 4v2h16v-2c0-1.83-3.67-4-8-4z"/>
           </svg>
-          <h3>User User</h3>
+          <h3 id="user-name">User User</h3>
         </div>
       </div>      
   </div>
@@ -207,94 +248,255 @@
   </div>
 
   <div class="form-container">
-    <div class="form-group">
-      <label>Date</label>
-      <input type="date" id="date">
+    <div class="type-btns">
+      <button type="button" id="btnExisting" class="type-btn active">Existing</button>
+      <button type="button" id="btnNew"      class="type-btn">New</button>
     </div>
-    <div class="form-group">
-    <label>Floor</label>
-      <div class="radio-inline">
-          <label><input type="radio" name="floor" value="1"> 1</label>
-          <label><input type="radio" name="floor" value="2"> 2</label>
-          <label><input type="radio" name="floor" value="3"> 3</label>
-          <label><input type="radio" name="floor" value="4"> 4</label>
-          <label><input type="radio" name="floor" value="5"> 5</label>
-      </div>
-    </div>      
-    <div class="form-group">
-      <label>Plant Name</label>
-      <input type="text" id="plant">
-    </div>
-    <div class="form-group">
-      <label>Growth Stage</label>
-      <input type="text" id="stage">
-    </div>
-    <div class="form-grid">
+
+
+    <div id="common-fields">
+
       <div class="form-group">
-        <label>Height (cm)</label>
-        <input type="number" id="height">
+        <label>Date</label>
+        <input type="date" id="date">
       </div>
-      <div class="form-group">
-        <label style="margin-left: 8px;">Leaf Color</label>
-        <input type="text" id="color">
+
+    </div>
+<!--      <div class="form-group">-->
+<!--        <label>Plant Name</label>-->
+<!--        <input type="text" id="plant">-->
+<!--      </div>-->
+
+
+
+
+
+      <div id="existing-section">
+        <div class="form-group">
+  <label>Plant Name</label>
+  <select id="plant-list"></select>
+</div>
+        <div class="form-group">
+      <label>Floor</label>
+        <div class="radio-inline">
+            <label><input type="radio" name="floor" value="1"> 1</label>
+            <label><input type="radio" name="floor" value="2"> 2</label>
+            <label><input type="radio" name="floor" value="3"> 3</label>
+            <label><input type="radio" name="floor" value="4"> 4</label>
+            <label><input type="radio" name="floor" value="5"> 5</label>
+        </div>
       </div>
-      <div class="form-group">
-        <label>Humidity (%)</label>
-        <input type="number" id="humidity">
+        <div class="form-group">
+        <label>Growth Stage</label>
+        <input type="text" id="stage">
       </div>
-      <div class="form-group" >
-        <label style="margin-left: 8px;">Temperature (°C)</label>
-        <input type="number" id="temperature">
+
+        <div class="form-grid">
+
+        <div class="form-group">
+          <label>Height (cm)</label>
+          <input type="number" id="height">
+        </div>
+        <div class="form-group">
+          <label style="margin-left: 8px;">Leaf Color</label>
+          <input type="text" id="color">
+        </div>
+        <div class="form-group">
+          <label>Humidity (%)</label>
+          <input type="number" id="humidity">
+        </div>
+        <div class="form-group" >
+          <label style="margin-left: 8px;">Temperature (°C)</label>
+          <input type="number" id="temperature">
+        </div>
       </div>
     </div>
-    <div class="form-group">
-      <label>Notes</label>
-      <textarea id="notes"></textarea>
+
+       <div id="new-section" class="hidden">
+
+      <div class="form-group">
+        <label>Plant Name</label>
+        <input type="text" id="plant">
+      </div>
+<div class="form-group">
+      <label>Floor</label>
+        <div class="radio-inline">
+            <label><input type="radio" name="floor" value="1"> 1</label>
+            <label><input type="radio" name="floor" value="2"> 2</label>
+            <label><input type="radio" name="floor" value="3"> 3</label>
+            <label><input type="radio" name="floor" value="4"> 4</label>
+            <label><input type="radio" name="floor" value="5"> 5</label>
+        </div>
+      </div>
     </div>
+
+      <div class="form-group">
+        <label>Notes</label>
+        <textarea id="notes"></textarea>
+      </div>
+
+
+           </div>
     <button class="save-btn" onclick="saveEntry()">Save</button>
   </div>
 
   <script>
-  async function saveEntry() {
-    // 1) Собираем значения
-    const date     = document.getElementById('date').value;
-    const floorEl  = document.querySelector('input[name="floor"]:checked');
-    const plant    = document.getElementById('plant').value.trim();
-    const stage    = document.getElementById('stage').value.trim();
-    const height   = document.getElementById('height').value;
-    const color    = document.getElementById('color').value.trim();
-    const humidity = document.getElementById('humidity').value;
-    const temp     = document.getElementById('temperature').value;
-    const notes    = document.getElementById('notes').value.trim();
+  document.addEventListener('DOMContentLoaded', () => {
+    // читаем из localStorage
+    const firstName = localStorage.getItem('firstName') || '';
+    const lastName  = localStorage.getItem('lastName')  || '';
 
-    // 2) Валидация
-    if (!date || !floorEl || !plant || !stage || !height || !color || !humidity || !temp || !notes) {
-      alert('Пожалуйста, заполните все поля.');
-      return;
+    const nameElem = document.getElementById('user-name');
+    const fullName = `${firstName} ${lastName}`.trim();
+
+    // если есть хоть одно имя — показываем его, иначе оставляем дефолт
+    if (fullName) {
+      nameElem.textContent = fullName;
     }
-    const floor = floorEl.value;
+  });
+</script>
 
-    // 3) Читаем токен
-    const token = localStorage.getItem('jwtToken');
-    if (!token) {
-      return window.location.replace('login.html');
-    }
-
-    // 4) Формируем тело запроса
-    const payload = {
-      date,
-      floor: Number(floor),
-      plantName: plant,
-      growthStage: stage,
-      height:   Number(height),
-      leafColor: color,
-      humidity: Number(humidity),
-      temperature: Number(temp),
-      notes
-    };
+<script>
+async function loadPlantOptions() {
+    const select = document.getElementById('plant-list');
+    select.innerHTML = ''; // очистим перед загрузкой
 
     try {
-      // 5) Отправляем POST на /plants по новому адресу
+      const res = await fetch('http://10.1.10.144:5000/api/plants');
+      if (!res.ok) throw new Error(`Status ${res.status}`);
+      const plants = await res.json();
+
+      // Собираем map: group_id → name
+      const groupsMap = {};
+      plants.forEach(p => {
+        if (p.group_id != null && !(p.group_id in groupsMap)) {
+          groupsMap[p.group_id] = p.name;
+        }
+      });
+
+      // Рендерим опции
+      Object.entries(groupsMap).forEach(([id, name]) => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        select.appendChild(opt);
+      });
+    } catch (e) {
+      console.error('Не удалось загрузить список растений:', e);
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    await loadPlantOptions();
+  });
+
+   let entryType = 'existing';
+
+    document.getElementById('btnExisting').addEventListener('click', () => setType('existing'));
+    document.getElementById('btnNew')     .addEventListener('click', () => setType('new'));
+
+    async function setType(type) {
+      entryType = type;
+      document.getElementById('btnExisting').classList.toggle('active', type === 'existing');
+      document.getElementById('btnNew')     .classList.toggle('active', type === 'new');
+      document.getElementById('existing-section').classList.toggle('hidden', type !== 'existing');
+      document.getElementById('new-section')     .classList.toggle('hidden', type !== 'new');
+console.log('Type', entryType);
+await loadPlantOptions();
+
+    }
+
+  function formatRFC3339Nano(d) {
+    const pad2 = n => n.toString().padStart(2,'0');
+    const pad3 = n => n.toString().padStart(3,'0');
+    // наносекунды: дёргаем миллисекунды и домножаем на 1e6
+    const ms = d.getMilliseconds();
+    const ns9 = (ms * 1e6).toFixed(0).padStart(9,'0');
+
+    // часовое смещение в минутах (UTC−local)
+    const tzMin = -d.getTimezoneOffset();
+    const sign = tzMin >= 0 ? '+' : '-';
+    const absMin = Math.abs(tzMin);
+    const tzH = pad2(Math.floor(absMin/60));
+    const tzM = pad2(absMin % 60);
+
+    return [
+      d.getFullYear(),
+      pad2(d.getMonth()+1),
+      pad2(d.getDate())
+    ].join('-')
+      + 'T' + [
+        pad2(d.getHours()),
+        pad2(d.getMinutes()),
+        pad2(d.getSeconds())
+      ].join(':')
+      + '.' + ns9
+      + sign + tzH + ':' + tzM;
+  }
+
+  async function saveEntry() {
+    const rawDate = document.getElementById('date').value;
+    if (!rawDate) {
+      alert('Пожалуйста, выберите дату.');
+      return;
+    }
+    const d = new Date(rawDate + 'T00:00:00');
+    const seeding_date = formatRFC3339Nano(d);
+
+    const floorEl  = document.querySelector('input[name="floor"]:checked');
+
+    const stage    = document.getElementById('stage').value.trim();
+    const height   = document.getElementById('height').value;
+    const leaf_color    = document.getElementById('color').value.trim();
+    const humidity = document.getElementById('humidity').value;
+    const temperature     = document.getElementById('temperature').value;
+    const description    = document.getElementById('notes').value.trim();
+
+    let specificData = {};
+    if (entryType === 'existing') {
+      plant = document.getElementById('plant-list').value;
+      // const notes = document.getElementById('notes-existing').value.trim();
+      // if (!notes || !humidity || !temp) return alert('Заполните все поля в разделе Existing.');
+      specificData.name = plant;
+    } else {
+      plant = document.getElementById('plant').value.trim();
+      // const newField = document.getElementById('new-field').value.trim();
+      // if (!newField) return alert('Заполните все поля в разделе New.');
+      // specificData.newField = newField;
+      specificData.name = plant;
+    }
+
+    console.log(plant);
+
+      if (!floorEl) {
+        return alert('Пожалуйста, заполните все обязательные поля.');
+      }
+
+    // if (!floorEl || !plant || !stage || !height || !color) {
+    //   return alert('Пожалуйста, заполните все поля.');
+    // }
+
+    const token = localStorage.getItem('jwtToken');
+    if (!token) return window.location.replace('login.html');
+
+
+
+
+    const payload = {
+    seeding_date,
+    floor: floorEl.value,
+    name: plant,
+    description,
+  };
+
+
+  if (stage)           payload.growth_stage = stage;
+  if (height !== '')   payload.height      = Number(height);
+  if (leaf_color)           payload.leaf_color   = leaf_color;
+  if (humidity !== '') payload.humidity    = Number(humidity);
+  if (temperature !== '') payload.temperature = Number(temperature);
+
+    try {
       const res = await fetch('http://10.1.10.144:5000/api/plants', {
         method: 'POST',
         headers: {
@@ -305,10 +507,8 @@
       });
 
       if (res.status === 201) {
-        // 6) Успех — редиректим на history
-        window.location.href = 'history.html';
+        window.location.href = 'history';
       } else if (res.status === 401) {
-        // токен недействителен или истёк
         localStorage.removeItem('jwtToken');
         window.location.replace('login.html');
       } else {
@@ -321,6 +521,7 @@
     }
   }
 </script>
+
 
 </body>
 </html>

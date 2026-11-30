@@ -201,7 +201,7 @@ def get_data():
     current_date = datetime.datetime.now().strftime("%Y-%m-%d")
     csv_filename = f'{data_folder}/{current_date}.csv'
 
-    csv_filename = f'box_data/2025-04-11.csv'
+    csv_filename = f'2025-04-11.csv'
 
     if not os.path.isfile(csv_filename):
         return jsonify({"error": "No data available"}), 404
@@ -233,7 +233,7 @@ def get_data():
 
     with open(csv_filename, 'r') as csvfile:
         reader = csv.DictReader(csvfile)
-        last_rows = deque(reader, maxlen=60)
+        last_rows = deque(reader, maxlen=20)
     humidity_data = [
         {
             "timestamp": row["timestamp"],
@@ -250,12 +250,93 @@ def get_data():
         for row in last_rows
     ]
 
-    # Последняя строка для справки
     last_row = last_rows[-1]
 
 
     if last_row is None:
         return jsonify({"error": "No data available"}), 404
+
+    last_timestamp = last_row["timestamp"]
+    try:
+        last_ts_dt = datetime.datetime.fromisoformat(last_timestamp)
+    except ValueError:
+        return jsonify({"error": "Invalid last timestamp format"}), 400
+
+
+    # Файл с прогнозом
+    forecast_filename_temp = 'forecast_temperature.csv'
+    if not os.path.isfile(forecast_filename_temp):
+        return jsonify({"error": "No forecast data available"}), 404
+
+    forecast_data_temp = []
+    with open(forecast_filename_temp, 'r', newline='') as csvfile:
+        reader = csv.DictReader(csvfile)
+        start_collect = False
+        for row in reader:
+            # Получаем строку с временем (замените 'timestamp' на корректное имя, если нужно)
+            ts_str = row.get("timestamp", "").strip()
+            if not ts_str:
+                continue
+
+            # Преобразуем в datetime; пропускаем некорректные форматы
+            try:
+                forecast_ts = datetime.datetime.fromisoformat(ts_str)
+            except ValueError:
+                continue
+
+            # Если ещё не начали сбор — проверяем разницу во времени
+            if not start_collect:
+                delta = abs((forecast_ts - last_ts_dt).total_seconds())
+                if delta <= 10:
+                    start_collect = True
+
+            # Собираем данные после точки старта
+            if start_collect:
+                temp = row.get("forecast_temperature", row.get("air_temperature", "0"))
+                forecast_data_temp.append({
+                    "timestamp": ts_str,
+                    "forecast_temperature": float(temp) if temp else 0
+                })
+                if len(forecast_data_temp) >= 10:
+                    break
+
+    forecast_filename_hum = 'forecast_humidity.csv'
+    if not os.path.isfile(forecast_filename_hum):
+        return jsonify({"error": "No forecast data available"}), 404
+
+    forecast_data_hum = []
+    with open(forecast_filename_hum, 'r', newline='') as csvfile:
+        reader = csv.DictReader(csvfile)
+        start_collect = False
+        for row in reader:
+            # Получаем строку с временем (замените 'timestamp' на корректное имя, если нужно)
+            ts_str = row.get("timestamp", "").strip()
+            if not ts_str:
+                continue
+
+            # Преобразуем в datetime; пропускаем некорректные форматы
+            try:
+                forecast_ts = datetime.datetime.fromisoformat(ts_str)
+            except ValueError:
+                continue
+
+            # Если ещё не начали сбор — проверяем разницу во времени
+            if not start_collect:
+                delta = abs((forecast_ts - last_ts_dt).total_seconds())
+                if delta <= 10:
+                    start_collect = True
+
+            # Собираем данные после точки старта
+            if start_collect:
+                temp = row.get("forecast_humidity", row.get("air_humidity", "0"))
+                forecast_data_hum.append({
+                    "timestamp": ts_str,
+                    "forecast_humidity": float(temp) if temp else 0
+                })
+                if len(forecast_data_hum) >= 10:
+                    break
+
+
 
     data = {
         "soil1": float(last_row["soil1"]) if last_row["soil1"] else 0,
@@ -269,6 +350,8 @@ def get_data():
         "humidity_data": humidity_data,
         "temperature_data": temperature_data,
         "weather_temp": current.get("temperature"),
+        "temperature_data_prediction": forecast_data_temp,
+        "humidity_data_prediction": forecast_data_hum
     }
 
     return jsonify(data)

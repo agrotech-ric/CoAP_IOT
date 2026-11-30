@@ -150,6 +150,7 @@ future_time = pd.date_range(start=last_time + pd.Timedelta(seconds=6), periods=F
 # Сохранение прогноза TCN (если он был сделан)
 if future_pred is not None:
     df_forecast = pd.DataFrame(future_pred, columns=df_full.columns, index=future_time)
+    df_forecast.index.name = 'timestamp'
     df_forecast[['air_temperature']].to_csv("forecast_temperature.csv")
     df_forecast[['air_humidity']].to_csv("forecast_humidity.csv")
     print("Прогнозы TCN сохранены в forecast_temperature.csv и forecast_humidity.csv")

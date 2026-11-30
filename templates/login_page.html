@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Login</title>
+
   <style>
     body {
       margin: 0;
@@ -148,14 +149,92 @@
       opacity: 1;
       visibility: visible;
     }
+/* контейнер меню (скрыт слева) */
+.side-menu {
+  position: fixed;
+  top: 0; left: -250px;
+  width: 250px; height: 100%;
+  background: #222;
+  color: #fff;
+  transition: left 0.3s ease;
+  z-index: 1000;
+  padding-top: 1rem;
+}
+/* когда меню открыто */
+.side-menu.open {
+  left: 0;
+}
+/* кнопка закрытия */
+.close-btn {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 2rem;
+  padding: 0 1rem;
+  cursor: pointer;
+}
+/* увеличим шрифт и добавим плавный переход */
+.side-nav a {
+  display: block;
+  padding: 0.75rem 1.25rem;
+  font-size: 1.25rem;           /* было ~1rem → стало 1.25rem */
+  color: #fff;
+  text-decoration: none;
+  transition:
+    background-color 0.2s ease,
+    transform 0.2s ease,
+    color 0.2s ease;
+  position: relative;
+}
+
+/* hover-эффект: чуть смещаем и меняем фон */
+.side-nav a:hover {
+  background-color: rgba(255,255,255,0.1);
+  transform: translateX(6px);
+  color: #f0f0f0;
+}
+
+/* стили для активного пункта */
+.side-nav a.active {
+  background-color: rgba(255,255,255,0.2);
+  font-weight: 600;
+}
+
+/* можно добавить индикатор слева */
+.side-nav a.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 4px;
+  background-color: #00bfa5;
+}
+.side-nav ul {
+  list-style: none;   /* убирает маркеры */
+  margin: 0;          /* сброс отступов слева */
+  padding: 0;         /* сброс внутренних отступов */
+}
 
   </style>
 </head>
 <body>
   <div class="header">
-    <button class="burger-btn" aria-label="Open menu">
-      <span></span><span></span><span></span>
-    </button>
+    <!-- Сайд-меню -->
+  <div id="sideMenu" class="side-menu">
+    <button id="closeMenu" class="close-btn" aria-label="Close menu">×</button>
+    <nav class="side-nav">
+      <ul>
+        <li><a href="/dashboard-new">Dashboard</a></li>
+        <li><a href="/history">Manage</a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <!-- Ваша остальная разметка -->
+  <button class="burger-btn" aria-label="Open menu">
+    <span></span><span></span><span></span>
+  </button>
   </div>
 
   <div class="page-title">
@@ -187,12 +266,29 @@
 
 <script>
   async function login() {
-    const loginValue = document.getElementById('login').value;
+
+    localStorage.removeItem('jwtToken');
+    localStorage.removeItem('firstName');
+    localStorage.removeItem('lastName');
+
+
+    const loginValue = document.getElementById('login').value.trim();
     const passwordValue = document.getElementById('password').value;
     const errorMsg = document.getElementById('error-msg');
 
     // Скрыть старое сообщение об ошибке
     errorMsg.classList.remove('visible');
+
+    // Простая проверка: есть ли в строке @ и точка после него
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginValue);
+
+    // Формируем тело запроса в зависимости от типа логина
+    const payload = {
+      password: passwordValue,
+      ...(isEmail
+        ? { email: loginValue }
+        : { username: loginValue })
+    };
 
     try {
       const response = await fetch('http://10.1.10.144:5000/api/login', {
@@ -200,34 +296,67 @@
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          email: loginValue,
-          password: passwordValue
-        })
+        body: JSON.stringify(payload)
       });
 
       if (response.ok) {
         const data = await response.json();
-        // В SwaggerResponse может быть field token или accessToken — проверь в своём описании
+        // Токен может быть в поле token или accessToken
         const token = data.token || data.accessToken;
 
-        // Сохраняем JWT
+        // Сохраняем в localStorage
         localStorage.setItem('jwtToken', token);
+        if (data.first_name) localStorage.setItem('firstName', data.first_name);
+        if (data.last_name)  localStorage.setItem('lastName',  data.last_name);
 
-        // Убираем ошибку и переходим на страницу журнала
-        errorMsg.classList.remove('visible');
+        // Переходим на страницу истории
         window.location.href = 'history';
       } else {
         const err = await response.json();
-        errorMsg.textContent = err.message || 'Invalid login or password. Please try again.';
+        errorMsg.textContent = err.message || 'Неверный логин или пароль. Пожалуйста, попробуйте снова.';
         errorMsg.classList.add('visible');
       }
     } catch (e) {
       console.error('Login error:', e);
-      errorMsg.textContent = 'Network error. Please try again.';
+      errorMsg.textContent = 'Ошибка сети. Пожалуйста, попробуйте снова.';
       errorMsg.classList.add('visible');
     }
   }
+</script>
+
+<script>
+  // в самом верху script.js, после DOMContentLoaded
+document.addEventListener('DOMContentLoaded', () => {
+  const burger   = document.querySelector('.burger-btn');
+  const sideMenu = document.getElementById('sideMenu');
+  const closeBtn = document.getElementById('closeMenu');
+
+  if (burger && sideMenu && closeBtn) {
+    // открываем меню
+    burger.addEventListener('click', () => {
+      sideMenu.classList.add('open');
+    });
+    // закрываем меню
+    closeBtn.addEventListener('click', () => {
+      sideMenu.classList.remove('open');
+    });
+    // закрыем по клику вне меню (опционально)
+    sideMenu.addEventListener('click', e => {
+      if (e.target === sideMenu) {
+        sideMenu.classList.remove('open');
+      }
+    });
+  }
+   const links = document.querySelectorAll('.side-nav a');
+  links.forEach(link => {
+    // сравниваем href без query-строки
+    const url = new URL(link.href);
+    if (url.pathname === window.location.pathname) {
+      link.classList.add('active');
+    }
+  });
+});
+
 </script>
 </body>
 </html>

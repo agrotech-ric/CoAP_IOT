@@ -1,38 +1,93 @@
-import requests
 
-def login(base_url: str, email: str, password: str) -> str:
-    """
-    Отправляет запрос на /login и возвращает JWT-токен.
-    Если авторизация неуспешна, выбрасывает исключение.
-    """
-    url = f"{base_url}/login"
-    payload = {
-        "email": email,
-        "password": password
+import os
+import csv
+from flask import jsonify
+from collections import deque
+
+
+csv_filename = f'2025-04-11.csv'
+
+
+# # Calculate the time threshold for 15 minutes ago
+# fifteen_minutes_ago = datetime.datetime.now() - datetime.timedelta(minutes=5)
+#
+# humidity_data = []
+# temperature_data = []
+# last_row = None
+#
+# with open(csv_filename, 'r') as csvfile:
+#     reader = csv.DictReader(csvfile)
+#     for row in reader:
+#         # Parse the timestamp and compare with the threshold
+#         timestamp = datetime.datetime.fromisoformat(row["timestamp"])
+#         if timestamp >= fifteen_minutes_ago:
+#             humidity_data.append({
+#                 "timestamp": row["timestamp"],
+#                 "air_humidity": float(row["air_humidity"]) if row["air_humidity"] else 0
+#             })
+#             temperature_data.append({
+#                 "timestamp": row["timestamp"],
+#                 "air_temperature": float(row["air_temperature"]) if row["air_temperature"] else 0
+#             })
+#         last_row = row
+
+
+
+with open(csv_filename, 'r') as csvfile:
+    reader = csv.DictReader(csvfile)
+    last_rows = deque(reader, maxlen=20)
+humidity_data = [
+    {
+        "timestamp": row["timestamp"],
+        "air_humidity": float(row["air_humidity"]) if row["air_humidity"] else 0
     }
-    headers = {
-        "Content-Type": "application/json"
+    for row in last_rows
+]
+
+temperature_data = [
+    {
+        "timestamp": row["timestamp"],
+        "air_temperature": float(row["air_temperature"]) if row["air_temperature"] else 0
     }
+    for row in last_rows
+]
 
-    resp = requests.post(url, json=payload, headers=headers)
-    if resp.status_code == 200:
-        data = resp.json()
-        token = data.get("token")
-        print("Успешный логин! Токен:", token)
-        return token
-    else:
-        # Выводим код ошибки и тело ответа для отладки
-        print(f"Ошибка {resp.status_code}: {resp.text}")
-        resp.raise_for_status()
+last_row = last_rows[-1]
 
-if __name__ == "__main__":
-    # Пример использования
-    BASE_URL = "http://localhost:9100"
-    EMAIL = "user@example.com"
-    PASSWORD = "***REMOVED***"
 
-    try:
-        jwt_token = login(BASE_URL, EMAIL, PASSWORD)
-        # дальше можно использовать jwt_token для авторизованных запросов
-    except Exception as e:
-        print("Не удалось залогиниться:", e)
+
+last_timestamp = last_row["timestamp"]
+
+# Файл с прогнозом
+forecast_filename = 'forecast_temperature.csv'
+
+
+# Читаем и переименовываем первую колонку в "timestamp"
+with open(forecast_filename, 'r', newline='') as f:
+    reader = csv.reader(f)
+    raw_header = next(reader)
+    raw_header[0] = 'timestamp'
+    fieldnames = raw_header
+
+    # Пересоздаём DictReader с новыми именами
+    f.seek(0)
+    dict_reader = csv.DictReader(f, fieldnames=fieldnames)
+    next(dict_reader)  # пропускаем оригинальную строку-заголовок
+
+    forecast_data = []
+    start_collect = False
+    for row in dict_reader:
+        ts = row['timestamp'].strip()
+        if not start_collect:
+            if ts == last_timestamp:
+                start_collect = True
+        if start_collect:
+            temp = row.get("forecast_temperature", row.get("air_temperature", "0"))
+            forecast_data.append({
+                "timestamp": ts,
+                "forecast_temperature": float(temp) if temp else 0
+            })
+            if len(forecast_data) >= 10:
+                break
+
+print(forecast_data)

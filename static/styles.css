@@ -317,6 +317,71 @@ canvas {
     color: white;
     margin-right: 8px;
 }
-  
 
 
+/* контейнер меню (скрыт слева) */
+.side-menu {
+  position: fixed;
+  top: 0; left: -250px;
+  width: 250px; height: 100%;
+  background: #222;
+  color: #fff;
+  transition: left 0.3s ease;
+  z-index: 1000;
+  padding-top: 1rem;
+}
+/* когда меню открыто */
+.side-menu.open {
+  left: 0;
+}
+/* кнопка закрытия */
+.close-btn {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 2rem;
+  padding: 0 1rem;
+  cursor: pointer;
+}
+/* увеличим шрифт и добавим плавный переход */
+.side-nav a {
+  display: block;
+  padding: 0.75rem 1.25rem;
+  font-size: 1.25rem;           /* было ~1rem → стало 1.25rem */
+  color: #fff;
+  text-decoration: none;
+  transition:
+    background-color 0.2s ease,
+    transform 0.2s ease,
+    color 0.2s ease;
+  position: relative;
+}
+
+/* hover-эффект: чуть смещаем и меняем фон */
+.side-nav a:hover {
+  background-color: rgba(255,255,255,0.1);
+  transform: translateX(6px);
+  color: #f0f0f0;
+}
+
+/* стили для активного пункта */
+.side-nav a.active {
+  background-color: rgba(255,255,255,0.2);
+  font-weight: 600;
+}
+
+/* можно добавить индикатор слева */
+.side-nav a.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 4px;
+  background-color: #00bfa5;
+}
+.side-nav ul {
+  list-style: none;   /* убирает маркеры */
+  margin: 0;          /* сброс отступов слева */
+  padding: 0;         /* сброс внутренних отступов */
+}
