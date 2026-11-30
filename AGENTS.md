@@ -26,7 +26,7 @@ This checkout is used by running services. Do not move runtime files, edit syste
 - Preserve URLs, CSV schemas, JWT validation and gallery session behavior.
 - Resolve new state paths through `runtime_path()`. The bot and alerter must share their database, lock and cooldown files.
 - Stop all relevant consumers before moving database or lock files.
-- Root launchers and the `static` / `flask_app` symlinks are deployment interfaces, not duplicate implementations.
+- Root launchers are deployment interfaces. The ignored host-local `static` / `flask_app` aliases preserve legacy nginx/service paths; create them with `python3 deploy/setup_compat_links.py` when needed. Do not remove working aliases during cleanup.
 - Update the relevant documentation when behavior, configuration or paths change. Keep repository Markdown in English.
 
 Never commit secrets, real measurements, subscriber databases, uploaded photos, runtime state or private backups. An ignored file is not disposable. Do not rewrite history or publish changes without a task that authorizes it.

@@ -18,6 +18,16 @@ Examples are in [`systemd/`](systemd/). The small root launchers preserve the in
 
 MicroTrack at `/home/iot/MicroTrack`, MongoDB, MediaMTX and nginx are separate deployments. The root `static` symlink supports an existing nginx alias on port 5001. The main domain proxies Flask under `/dashboard/`. The `flask_app` symlink preserves an older inactive service/socket path.
 
+## Host-local compatibility paths
+
+The repository contains the actual directories `coap_iot/static/` and `prototypes/charts_socketio/`. Root `static` and `flask_app` aliases are local installation details and are excluded from Git. After a fresh clone, create them before using the legacy nginx alias or old socket/service path:
+
+```bash
+python3 deploy/setup_compat_links.py
+```
+
+The script uses relative symlinks, keeps matching existing links and refuses to overwrite other files or links. It does not edit nginx, start services or modify application data. Existing working aliases do not need to be recreated during a documentation update.
+
 ## Configuration
 
 Private configuration is loaded through `COAP_ENV_FILE`. Set an absolute `COAP_DATA_DIR`, preserve independent Flask/JWT/photo credentials and share `JWT_SECRET` with MicroTrack. Paths such as `SYSTEM_PROMPT_FILE` and `PHOTO_UPLOAD_DIR` must match the installation; see [the configuration reference](../docs/getting-started.md#configuration).

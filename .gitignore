@@ -31,3 +31,7 @@ htmlcov/
 /dist/
 !tests/fixtures/**/*.csv
 .venv/
+
+# Host-local compatibility aliases, created by deploy/setup_compat_links.py.
+/static
+/flask_app

@@ -6,14 +6,9 @@ Growbox monitoring with ESP32 sensors, a Flask dashboard, measurement history an
 
 *Dashboard with a live growbox camera feed, sensor measurements and forecast overlays.*
 
-<details>
-<summary>Temperature chart</summary>
+![Plant journal showing growth records and environmental measurements](docs/images/plant-journal.png)
 
-![Expanded temperature chart from the dashboard](docs/images/temperature-detail.png)
-
-*The dashboard's chart detail view, captured with live measurements.*
-
-</details>
+*Plant journal with growth observations, environmental readings and notes.*
 
 ## Features
 
@@ -54,7 +49,7 @@ The main application uses HTTP. The original CoAP client and server are preserve
 | [`tests/`](tests/README.md) | Python, frontend and forecast checks |
 | [`docs/`](docs/README.md) | Setup, architecture, API and experiment documentation |
 
-Runtime data, uploaded photos, subscriber databases and credentials are kept outside Git. Root-level Python launchers and the `static` / `flask_app` symlinks support the installed service configuration.
+Runtime data, uploaded photos, subscriber databases and credentials are kept outside Git. Root-level Python launchers preserve the installed service entry points.
 
 ## Getting started
 
@@ -71,5 +66,3 @@ For a running dashboard, follow [local setup](docs/getting-started.md). A comple
 ## Documentation
 
 [Setup](docs/getting-started.md) · [Architecture](docs/architecture.md) · [API and data](docs/data-and-api.md) · [Experiments](docs/experiments/README.md) · [Deployment](deploy/README.md) · [Contributing](CONTRIBUTING.md)
-
-No project-wide license has been selected. Third-party license notices are retained with the corresponding assets.

@@ -29,7 +29,7 @@ The root `.env` can point to a private file through `COAP_ENV_FILE`. The uploade
 
 ## Deployment interfaces
 
-The installed path is `/home/iot/Desktop/CoAP_IOT`. Small root-level Python launchers preserve existing systemd commands. The `static` symlink preserves an nginx alias; `flask_app` preserves an older service/socket location. Keep symlinks intact when deploying on Linux.
+The installed path is `/home/iot/Desktop/CoAP_IOT`. Small root-level Python launchers preserve existing systemd commands. Host-local `static` and `flask_app` symlinks preserve a legacy nginx alias and an older service/socket location. They are ignored by Git rather than listed as repository content. Existing installations retain them; after a fresh clone, create them with `python3 deploy/setup_compat_links.py` if those legacy configurations are used.
 
 `firmware/status.txt` controls the existing update flag. Firmware downloads are resolved from `firmware/binaries/`. The main Flask templates and static assets live alongside the server package.
 
