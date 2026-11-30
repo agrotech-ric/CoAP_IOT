@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh CoAP forecasts every thirty minutes
+
+[Timer]
+OnActiveSec=2min
+OnUnitInactiveSec=30min
+Unit=coap-forecast.service
+
+[Install]
+WantedBy=timers.target

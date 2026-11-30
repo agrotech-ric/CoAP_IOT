@@ -17,7 +17,14 @@ from aiogram.client.default import DefaultBotProperties
 
 
 # --- Конфигурация ---
-API_TOKEN = '***REMOVED***'  # <-- ВАШ ТОКЕН СЮДА!
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from runtime_config import load_runtime_env
+load_runtime_env()
+API_TOKEN = os.getenv("BOT_TOKEN", "")
+if not API_TOKEN:
+    raise RuntimeError("BOT_TOKEN is not configured")
 DATA_STATUS_URL = 'http://10.1.10.144:5000/data-status' # URL для проверки данных
 
 # Настройка логирования

@@ -3,10 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="app-base" content="{{ app_base }}">
     <title>IOT Dashboard</title>
+    <script src="{{ url_for('static', filename='auth.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="{{ url_for('static', filename='vendor/purify.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='safe-dom.js') }}"></script>
     <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <style>
         html {
@@ -43,6 +47,26 @@
 /* Контейнер должен быть позиционирован, чтобы оверлей разместился внутри него */
 #cameraStreamContainer {
     position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+    overflow: hidden;
+}
+
+#cameraStreamContainer video,
+#cameraStreamContainer iframe {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 8px;
+    background: #000;
 }
 
 /* Стили для самого прозрачного оверлея */
@@ -68,7 +92,16 @@
     pointer-events: auto;
 }
 
-
+        #cameraStreamContainer video.camera-placeholder-video {
+            pointer-events: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #cameraStreamContainer video.camera-placeholder-video::-webkit-media-controls,
+        #cameraStreamContainer video.camera-placeholder-video::-webkit-media-controls-enclosure,
+        #cameraStreamContainer video.camera-placeholder-video::-webkit-media-controls-panel {
+            display: none !important;
+        }
 
         /* --- Header Styles --- */
         .app-header {
@@ -227,8 +260,9 @@
 
         .item-merged .content {
             padding: 0;
-            justify-content: flex-start;
+            justify-content: center;
             align-items: stretch;
+            min-height: 0;
         }
 
         .item-merged img {
@@ -447,6 +481,122 @@
             box-shadow: none;
         }
 
+        .chart-card-header {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 8px;
+            flex-shrink: 0;
+        }
+        .chart-card-header .title {
+            margin-bottom: 0;
+            padding-bottom: 0;
+            text-align: left;
+            flex: 1;
+        }
+        .chart-expand-btn {
+            flex-shrink: 0;
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            border: 1px solid #444;
+            background: #2a2a2a;
+            color: #ccc;
+            cursor: pointer;
+            font-size: 15px;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+        }
+        .chart-expand-btn:hover {
+            background: #3a3a3a;
+            color: #fff;
+        }
+        .chart-expand-btn.is-active {
+            background: #287E8F;
+            border-color: #287E8F;
+            color: #fff;
+        }
+
+        #chartLightboxOverlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 10050;
+            background: rgba(0, 0, 0, 0.58);
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        #chartLightboxOverlay.visible {
+            display: flex;
+        }
+        #chartLightboxPanel {
+            background: #1e1e1e;
+            border-radius: 12px;
+            box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+            width: min(94vw, 1120px);
+            height: min(82vh, 760px);
+            max-width: 100%;
+            display: flex;
+            flex-direction: column;
+            padding: 14px 18px 18px;
+            border: 1px solid #333;
+        }
+        #chartLightboxPanelHeader {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 40px;
+            margin-bottom: 10px;
+            flex-shrink: 0;
+        }
+        #chartLightboxTitle {
+            margin: 0;
+            font-size: clamp(1rem, 2vmin, 1.15rem);
+            color: #e0e0e0;
+            font-weight: bold;
+            text-align: center;
+            width: 100%;
+            padding: 0 44px;
+            box-sizing: border-box;
+        }
+        #chartLightboxClose {
+            position: absolute;
+            right: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 36px;
+            height: 36px;
+            border: none;
+            border-radius: 8px;
+            background: #333;
+            color: #e0e0e0;
+            font-size: 18px;
+            cursor: pointer;
+            line-height: 1;
+            flex-shrink: 0;
+        }
+        #chartLightboxClose:hover {
+            background: #444;
+        }
+        #chartLightboxCanvasWrap {
+            flex: 1;
+            min-height: 0;
+            position: relative;
+            width: 100%;
+        }
+        #chartLightboxCanvasWrap canvas {
+            width: 100% !important;
+            height: 100% !important;
+        }
+
         /* --- Chart Canvas Styling --- */
         .chart-container {
             position: relative;
@@ -496,6 +646,30 @@
             padding: 10px;
             border-radius: 5px;
             overflow-x: auto; /* Горизонтальная прокрутка для длинного кода */
+        }
+
+        #chatStarters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding: 8px 20px 0;
+            border-bottom: 1px solid #222;
+        }
+        .chat-starter-btn {
+            flex: 1 1 100%;
+            padding: 8px 10px;
+            background: #1e3a2f;
+            border: 1px solid rgba(16, 163, 127, 0.35);
+            color: #e8fff4;
+            border-radius: 8px;
+            font-size: 12px;
+            cursor: pointer;
+            text-align: left;
+            font-family: inherit;
+        }
+        .chat-starter-btn:hover {
+            background: #254d3d;
+            border-color: #10a37f;
         }
 
         /* Заголовок виджета */
@@ -796,17 +970,60 @@
 </head>
 
 <script>
+    function getAppBase() {
+        return document.querySelector('meta[name="app-base"]')?.content || '';
+    }
+
+    function getAuthHeaders(extraHeaders = {}) {
+        const token = localStorage.getItem('jwtToken');
+        const headers = { ...extraHeaders };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        return headers;
+    }
+
+    function redirectToLogin() {
+        localStorage.removeItem('jwtToken');
+        window.location.replace(getAppBase() + '/login');
+    }
+
     // --- ГЛАВНОЕ ИЗМЕНЕНИЕ: Хранилище истории чата ---
     // Системная инструкция задается здесь, в самом начале диалога.
     let chatHistory = [];
     let lastDataTimestamp = null;
+    const CHAT_GREETING_HTML = '<p><b>Gemini:</b> Чем я могу вам помочь сегодня?</p>';
 
+    function hideChatStarters() {
+        const el = document.getElementById('chatStarters');
+        if (el) el.style.display = 'none';
+    }
+    function showChatStarters() {
+        const el = document.getElementById('chatStarters');
+        if (el) el.style.display = 'flex';
+    }
+    function resetChat() {
+        chatHistory = [];
+        lastDataTimestamp = null;
+        const chatbox = document.getElementById('chatbox');
+        if (chatbox) chatbox.innerHTML = CHAT_GREETING_HTML;
+        const inp = document.getElementById('chatInput');
+        if (inp) { inp.value = ''; inp.style.height = 'auto'; }
+        showChatStarters();
+    }
 
     document.addEventListener('DOMContentLoaded', () => {
         // Код для открытия/закрытия окна чата можно оставить без изменений
         document.getElementById("chatToggle").addEventListener('click', () => {
             const popup = document.getElementById("chatPopup");
             popup.style.display = popup.style.display === "none" ? "flex" : "none";
+        });
+
+        const newChatBtn = document.getElementById('chatNewSession');
+        if (newChatBtn) newChatBtn.addEventListener('click', (e) => { e.preventDefault(); resetChat(); });
+        document.querySelectorAll('.chat-starter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const msg = btn.getAttribute('data-msg');
+                if (msg) sendMessage(msg);
+            });
         });
 
         // Добавим обработчик нажатия Enter в поле
@@ -834,16 +1051,20 @@
     }
     });
 
-    async function sendMessage() {
+    async function sendMessage(forcedText) {
     const input = document.getElementById("chatInput");
-    const message = input.value.trim();
+    const message = (forcedText != null && String(forcedText).trim() !== '')
+        ? String(forcedText).trim()
+        : input.value.trim();
     if (!message) return;
+
+    hideChatStarters();
 
     const chatbox = document.getElementById("chatbox");
 
     // 1. Отображаем сообщение пользователя
     const userMessageDiv = document.createElement('div');
-    userMessageDiv.innerHTML = `<p><b>you:</b> ${message}</p>`;
+    setChatText(userMessageDiv, 'you:', message);
     chatbox.appendChild(userMessageDiv);
 
     // Очищаем поле ввода и сбрасываем высоту
@@ -856,7 +1077,7 @@
     typingIndicator.id = 'typing-indicator'; // Дадим ей ID, чтобы легко найти и удалить
     typingIndicator.className = 'typing-indicator';
     typingIndicator.innerHTML = `
-        <p style="margin-right: 5px; color: #aaa;"><b>AIBot:</b></p>
+        <p style="margin-right: 5px; color: #aaa;"><b>Gemini:</b></p>
         <span></span><span></span><span></span>
     `;
     chatbox.appendChild(typingIndicator);
@@ -866,9 +1087,9 @@
         const dateSelect = document.getElementById("dateSelect");
         const selectedDate = dateSelect ? dateSelect.value : null;
 
-        const res = await fetch("/chat", {
+        const res = await fetch(getAppBase() + "/chat", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({
                 message: message,
                 history: chatHistory,
@@ -878,19 +1099,29 @@
             })
         });
 
+        if (res.status === 401) {
+            redirectToLogin();
+            return;
+        }
+
+        const raw = await res.text();
+        let data;
+        try {
+            data = JSON.parse(raw);
+        } catch (_) {
+            throw new Error("Сервер вернул не JSON (часто HTML-страница ошибки Flask). Смотрите терминал с Python.");
+        }
+
         // --- 3. УДАЛЯЕМ АНИМАЦИЮ ПЕРЕД ПОКАЗОМ ОТВЕТА ---
         const indicatorToRemove = document.getElementById('typing-indicator');
         if (indicatorToRemove) {
             indicatorToRemove.remove();
         }
 
-        const data = await res.json();
-
         // 4. Отображаем реальный ответ бота
         const botMessageDiv = document.createElement('div');
         if (data.reply) {
-            const htmlReply = marked.parse(data.reply);
-            botMessageDiv.innerHTML = `<p><b>AIBot:</b></p>${htmlReply}`;
+            renderBotReply(botMessageDiv, data.reply);
 
             chatHistory.push({ "role": "user", "content": message });
             chatHistory.push({ "role": "assistant", "content": data.reply });
@@ -898,7 +1129,7 @@
                 lastDataTimestamp = data.new_context_timestamp;
             }
         } else {
-            botMessageDiv.innerHTML = `<p><i>⚠️ Error: ${data.error || 'Could not get response'}</i></p>`;
+            botMessageDiv.textContent = `⚠️ Error: ${data.error || 'Could not get response'}`;
         }
 
         chatbox.appendChild(botMessageDiv);
@@ -919,7 +1150,7 @@
 }
 </script>
 <body>
-<button id="chatToggle" style="
+<button id="chatToggle" aria-label="Открыть чатбот AIBot" style="
     position: fixed;
     top: 20px;
     right: 30px;
@@ -931,17 +1162,16 @@
     width: 50px;
     height: 50px;
     font-size: 24px;
-    cursor: pointer;">
-        <svg fill="#ffffff" width="48px" height="48px" viewBox="0 0 24 24" role="img" xmlns="http://www.w3.org/2000/svg"
-            stroke="#ffffff">
-            <g id="SVGRepo_bgCarrier" stroke-width="0"></g>
-            <g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g>
-            <g id="SVGRepo_iconCarrier">
-                <title>OpenAI icon</title>
-                <path
-                    d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z">
-                </path>
-            </g>
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">
+            <title>AI assistant</title>
+            <path d="M12 8V4H8" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="4" y="8" width="16" height="12" rx="2" stroke="#ffffff" stroke-width="2"/>
+            <path d="M2 14h2M20 14h2" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M15 13v2M9 13v2" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
     </button>
 <header class="app-header">
@@ -950,8 +1180,8 @@
     <button id="closeMenu" class="close-btn" aria-label="Close menu">×</button>
     <nav class="side-nav">
       <ul>
-        <li><a href="/dashboard-new">Dashboard</a></li>
-        <li><a href="/login">Manage</a></li>
+        <li><a href="{{ url_for('dashboard_home') }}">Dashboard</a></li>
+        <li><a href="{{ app_base }}/history/">Manage</a></li>
       </ul>
     </nav>
   </div>
@@ -1205,13 +1435,19 @@
         </div>
     </div>
     <div class="grid-item item11">
-        <div class="title">Humidity</div>
+        <div class="chart-card-header">
+            <span class="title">Humidity</span>
+            <button type="button" class="chart-expand-btn" data-lightbox-key="humidity" title="Увеличить график">⛶</button>
+        </div>
         <div class="content chart-container">
             <canvas id="humidityChart"></canvas>
         </div>
     </div>
     <div class="grid-item item12">
-        <div class="title">Temperature</div>
+        <div class="chart-card-header">
+            <span class="title">Temperature</span>
+            <button type="button" class="chart-expand-btn" data-lightbox-key="temperature" title="Увеличить график">⛶</button>
+        </div>
         <div class="content chart-container">
             <canvas id="temperatureChart"></canvas>
         </div>
@@ -1220,22 +1456,43 @@
     <!-- Ряд 4 (контейнер для 13, 14, 15) -->
     <div class="bottom-row-container">
         <div class="grid-item">
-            <div class="title">EC and TDS Sensors</div>
+            <div class="chart-card-header">
+                <span class="title">EC</span>
+                <button type="button" class="chart-expand-btn" data-lightbox-key="ec" title="Увеличить график">⛶</button>
+            </div>
             <div class="content chart-container">
                 <canvas id="flowLevelChart"></canvas>
             </div>
         </div>
         <div class="grid-item">
-            <div class="title">CO2 level</div>
+            <div class="chart-card-header">
+                <span class="title">CO2 level</span>
+                <button type="button" class="chart-expand-btn" data-lightbox-key="co2" title="Увеличить график">⛶</button>
+            </div>
             <div class="content chart-container">
                 <canvas id="airQualityChart"></canvas>
             </div>
         </div>
         <div class="grid-item">
-            <div class="title">Water Quality</div>
+            <div class="chart-card-header">
+                <span class="title">TDS</span>
+                <button type="button" class="chart-expand-btn" data-lightbox-key="tds" title="Увеличить график">⛶</button>
+            </div>
             <div class="content chart-container">
                 <canvas id="waterQualityChart"></canvas>
             </div>
+        </div>
+    </div>
+</div>
+
+<div id="chartLightboxOverlay" aria-hidden="true">
+    <div id="chartLightboxPanel" role="dialog" aria-modal="true" aria-labelledby="chartLightboxTitle">
+        <div id="chartLightboxPanelHeader">
+            <h2 id="chartLightboxTitle">Chart</h2>
+            <button type="button" id="chartLightboxClose" aria-label="Закрыть">✕</button>
+        </div>
+        <div id="chartLightboxCanvasWrap">
+            <canvas id="chartLightboxCanvas"></canvas>
         </div>
     </div>
 </div>
@@ -1261,8 +1518,11 @@
         font-family: 'Segoe UI', sans-serif;
         z-index: 9999;
     ">
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; background-color: #1a1a1a;">
-            <h3 style="margin: 0;">AIBot</h3>
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; background-color: #1a1a1a; gap: 8px;">
+            <h3 style="margin: 0; flex: 1; min-width: 0;">AIBot</h3>
+            <button type="button" id="chatNewSession" title="Начать диалог заново" style="
+                background: #2a2a2a; border: 1px solid #444; color: #ccc; font-size: 11px; cursor: pointer;
+                padding: 6px 10px; border-radius: 6px; white-space: nowrap;">Новый чат</button>
             <button onclick="document.getElementById('chatPopup').style.display='none'" style="
                 background: none; border: none; color: white; font-size: 20px; cursor: pointer;">✕</button>
         </div>
@@ -1277,7 +1537,13 @@
             gap: 10px; /* Промежутки между сообщениями */
         ">
             <!-- Начальное приветствие -->
-            <p><b>AIBot:</b> Чем я могу вам помочь сегодня?</p>
+            <p><b>Gemini:</b> Чем я могу вам помочь сегодня?</p>
+        </div>
+
+        <div id="chatStarters">
+            <button type="button" class="chat-starter-btn" data-msg="Какие показатели сейчас выглядят в норме?">Показатели в норме?</button>
+            <button type="button" class="chat-starter-btn" data-msg="Кратко опиши текущее состояние гроубокса.">Состояние бокса</button>
+            <button type="button" class="chat-starter-btn" data-msg="На что обратить внимание, если влажность или температура скачут?">Скачки влажности и температуры</button>
         </div>
 
         <div style="padding: 15px 20px; display: flex; gap: 10px; align-items: flex-end;">
@@ -1319,9 +1585,10 @@ let currentDisplayMode = 'now'; // <--- ДОБАВЛЕНО: 'now' или 'histor
     const gridColor = 'rgba(255, 255, 255, 0.1)';
     const labelColor = '#AAAAAA';
 
-    const defaultChartOptions = { /* ... Chart.js options ... */
+    const defaultChartOptions = {
         responsive: true,
         maintainAspectRatio: false,
+        animation: false,
         plugins: {
             legend: {display: false},
             tooltip: {backgroundColor: 'rgba(0, 0, 0, 0.7)', titleColor: '#FFFFFF', bodyColor: '#FFFFFF',}
@@ -1337,45 +1604,55 @@ let currentDisplayMode = 'now'; // <--- ДОБАВЛЕНО: 'now' или 'histor
     // --- Chart.js Instances (Substrate, Humidity, etc.) ---
     const ctxSubstrate = document.getElementById('substrateMoistureChart').getContext('2d');
     // new Chart(ctxSubstrate, { type: 'bar', data: { labels: ['Shelf 1', 'Shelf 2', 'Shelf 3', 'Shelf 4', 'Shelf 5'], datasets: [{ label: 'Moisture %', data: [65, 59, 80, 81, 56], backgroundColor: chartColor, borderColor: chartColor, borderWidth: 1, borderRadius: 4, barPercentage: 0.6, categoryPercentage: 0.7 }] }, options: { ...defaultChartOptions } });
+    const forecastLegendOpts = {
+        display: true, position: 'top', align: 'end',
+        labels: {color: labelColor, boxWidth: 16, boxHeight: 2, padding: 8, font: {size: 10}}
+    };
     const ctxHumidity = document.getElementById('humidityChart').getContext('2d');
     humisityChartupdater = new Chart(ctxHumidity, {
         type: 'line',
         data: {
-            labels: ['12', '13', '14', '15', '16', '17'],
+            labels: [],
             datasets: [{
-                label: 'Humidity %',
-                data: [45, 48, 52, 55, 53, 58],
+                label: 'Real',
+                data: [],
                 borderColor: chartColor,
                 backgroundColor: 'rgba(40, 126, 143, 0.1)',
-                tension: 0.5,
+                borderWidth: 2,
+                tension: 0.4,
                 fill: true,
-                pointBackgroundColor: chartColor,
-                pointBorderColor: '#fff',
-                pointHoverRadius: 6,
-                pointRadius: 3,
+                pointRadius: 0,
+                pointHoverRadius: 4,
             },
             {
-        label: 'Prediction Humidity',
-        data: ['18', '19', '20'],         // сюда — data.temperature_data_prediction
-        borderColor: 'rgb(255,195,0)',
-        backgroundColor: 'rgb(198,150,0)',
-        tension: 1,
-                showLine: true,
-        pointRadius: 3,
-      }]
+                label: 'Forecast',
+                data: [],
+                borderColor: 'rgb(255,195,0)',
+                backgroundColor: 'rgba(255,195,0,0.08)',
+                borderWidth: 2,
+                tension: 0.4,
+                borderDash: [6, 3],
+                fill: true,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+            }]
         },
         options: {
             ...defaultChartOptions,
+            plugins: {
+                legend: forecastLegendOpts,
+                tooltip: {...defaultChartOptions.plugins.tooltip}
+            },
             scales: {
                 x: {...defaultChartOptions.scales.x},
                 y: {...defaultChartOptions.scales.y, beginAtZero: false, grace: '80%',
                     title: {
-          display: true,
-          text: '%',       // вот этот '%' будет один раз сбоку
-          align: 'center',
-          padding: { top: 0, bottom: 10 }
-        }
-}
+                        display: true,
+                        text: '%',
+                        align: 'center',
+                        padding: { top: 0, bottom: 10 }
+                    }
+                }
             }
         }
     });
@@ -1386,42 +1663,47 @@ let currentDisplayMode = 'now'; // <--- ДОБАВЛЕНО: 'now' или 'histor
     temperatureChartupdater = new Chart(ctxTemperature, {
         type: 'line',
         data: {
-            labels: ['12', '13', '14', '15', '16', '17'],
+            labels: [],
             datasets: [{
-                label: 'Temperature °C',
-                data: [22, 23, 24, 24.5, 24, 25],
+                label: 'Real',
+                data: [],
                 borderColor: chartColor,
                 backgroundColor: 'rgba(40, 126, 143, 0.1)',
+                borderWidth: 2,
                 tension: 0.3,
                 fill: true,
-                pointBackgroundColor: chartColor,
-                pointBorderColor: '#fff',
-                pointHoverRadius: 6,
-                pointRadius: 3,
+                pointRadius: 0,
+                pointHoverRadius: 4,
             },
             {
-        label: 'Prediction Temprerature',
-        data: ['18', '19', '20'],
-        borderColor: 'rgb(255,195,0)',
-        backgroundColor: 'rgb(198,150,0)',
-        tension: 0.3,
-                showLine: true,
-        pointRadius: 3,
-      }]
+                label: 'Forecast',
+                data: [],
+                borderColor: 'rgb(255,195,0)',
+                backgroundColor: 'rgba(255,195,0,0.08)',
+                borderWidth: 2,
+                tension: 0.3,
+                borderDash: [6, 3],
+                fill: true,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+            }]
         },
         options: {
-
             ...defaultChartOptions,
+            plugins: {
+                legend: forecastLegendOpts,
+                tooltip: {...defaultChartOptions.plugins.tooltip}
+            },
             scales: {
                 x: {...defaultChartOptions.scales.x},
-                y: {...defaultChartOptions.scales.y, grace: '5%', beginAtZero: false, }
+                y: {...defaultChartOptions.scales.y, grace: '5%', beginAtZero: false}
             }
         }
     });
 
 
     const ctxFlowLevel = document.getElementById('flowLevelChart').getContext('2d');
-    ectcsChartUpdater = new Chart(ctxFlowLevel, {
+    ecChartUpdater = new Chart(ctxFlowLevel, {
         type: 'line',
         data: {
             labels: ['Item 1', 'Item 2', 'Item 3', 'Item 4', 'Item 5'],
@@ -1431,23 +1713,21 @@ let currentDisplayMode = 'now'; // <--- ДОБАВЛЕНО: 'now' или 'histor
                 borderColor: chartColor,
                 backgroundColor: 'rgba(40, 126, 143, 0.5)',
                 fill: true,
-                tension: 0.3
-            }, {
-                label: 'TDS',
-                data: [30, 50, 40, 60, 55],
-                borderColor: '#34aadc',
-                backgroundColor: 'rgba(52, 170, 220, 0.3)',
-                fill: true,
-                tension: 0.3
+                tension: 0.3,
+                pointBackgroundColor: chartColor,
+                pointBorderColor: '#fff',
+                pointHoverRadius: 6,
+                pointRadius: 3,
             }]
         },
         options: {
             ...defaultChartOptions,
-            plugins: {
-                legend: {display: true, labels: {color: labelColor}},
-                tooltip: {...defaultChartOptions.plugins.tooltip}
-            },
-            scales: {x: {...defaultChartOptions.scales.x}, y: {...defaultChartOptions.scales.y, suggestedMax: 200}}
+            scales: {x: {...defaultChartOptions.scales.x}, y: {
+                ...defaultChartOptions.scales.y,
+                min: 0,
+                suggestedMax: 3,
+                title: {display: true, text: 'mS/cm', align: 'center', padding: {top: 0, bottom: 8}}
+            }}
         }
     });
 
@@ -1482,26 +1762,31 @@ let currentDisplayMode = 'now'; // <--- ДОБАВЛЕНО: 'now' или 'histor
         }
     });
     const ctxWaterQuality = document.getElementById('waterQualityChart').getContext('2d');
-    waterChartupdater = new Chart(ctxWaterQuality, {
+    tdsChartUpdater = new Chart(ctxWaterQuality, {
         type: 'line',
         data: {
             labels: ['Item 1', 'Item 2', 'Item 3', 'Item 4', 'Item 5'],
             datasets: [{
-                label: 'Turbidity',
-                data: [15, 20, 18, 28, 32],
-                borderColor: chartColor,
-                backgroundColor: 'rgba(40, 126, 143, 0.1)',
+                label: 'TDS',
+                data: [30, 50, 40, 60, 55],
+                borderColor: '#34aadc',
+                backgroundColor: 'rgba(52, 170, 220, 0.3)',
                 tension: 0.3,
-                fill: false,
-                pointBackgroundColor: chartColor,
+                fill: true,
+                pointBackgroundColor: '#34aadc',
                 pointBorderColor: '#fff',
                 pointHoverRadius: 6,
-                pointRadius: 4,
+                pointRadius: 3,
             }]
         },
         options: {
             ...defaultChartOptions,
-            scales: {x: {...defaultChartOptions.scales.x}, y: {...defaultChartOptions.scales.y, suggestedMax: 50}}
+            scales: {x: {...defaultChartOptions.scales.x}, y: {
+                ...defaultChartOptions.scales.y,
+                min: 0,
+                suggestedMax: 1350,
+                title: {display: true, text: 'ppm', align: 'center', padding: {top: 0, bottom: 8}}
+            }}
         }
     });
 
@@ -1522,6 +1807,170 @@ let currentDisplayMode = 'now'; // <--- ДОБАВЛЕНО: 'now' или 'histor
         },
         options: {...defaultChartOptions,}
     });
+
+    let lightboxChartInstance = null;
+    let lightboxActiveKey = null;
+    let lightboxSourceChart = null;
+
+    function updateLightboxExpandButtons() {
+        const ov = document.getElementById('chartLightboxOverlay');
+        const open = ov && ov.classList.contains('visible');
+        document.querySelectorAll('.chart-expand-btn[data-lightbox-key]').forEach(btn => {
+            btn.classList.toggle('is-active', open && btn.dataset.lightboxKey === lightboxActiveKey);
+        });
+    }
+
+    function closeChartLightbox() {
+        const ov = document.getElementById('chartLightboxOverlay');
+        if (ov) {
+            ov.classList.remove('visible');
+            ov.setAttribute('aria-hidden', 'true');
+        }
+        if (lightboxChartInstance) {
+            lightboxChartInstance.destroy();
+            lightboxChartInstance = null;
+        }
+        lightboxSourceChart = null;
+        lightboxActiveKey = null;
+        updateLightboxExpandButtons();
+    }
+
+    function applyLightboxLinePointStyle(dataCopy, chartType) {
+        if (chartType !== 'line' || !dataCopy || !dataCopy.datasets) return;
+        dataCopy.datasets.forEach((ds) => {
+            const r = ds.pointRadius;
+            if (r === 0 || r === false || r == null) {
+                ds.pointRadius = 4;
+                ds.pointHoverRadius = 7;
+            } else {
+                ds.pointHoverRadius = Math.max(Number(ds.pointHoverRadius) || 0, 7);
+            }
+            if (!ds.pointBackgroundColor && ds.borderColor) {
+                ds.pointBackgroundColor = ds.borderColor;
+            }
+            if (ds.pointBorderColor === undefined || ds.pointBorderColor === null) {
+                ds.pointBorderColor = '#fff';
+            }
+        });
+    }
+
+    function syncChartLightboxFromSource() {
+        if (!lightboxChartInstance || !lightboxSourceChart) return;
+        try {
+            const dataCopy = JSON.parse(JSON.stringify(lightboxSourceChart.data));
+            applyLightboxLinePointStyle(dataCopy, lightboxSourceChart.config.type);
+            lightboxChartInstance.data = dataCopy;
+            lightboxChartInstance.update();
+        } catch (e) { /* ignore */ }
+    }
+
+    function openChartLightbox(key, title, sourceChart) {
+        if (!sourceChart) return;
+        const ov = document.getElementById('chartLightboxOverlay');
+        const titleEl = document.getElementById('chartLightboxTitle');
+        const canvas = document.getElementById('chartLightboxCanvas');
+        if (!ov || !canvas) return;
+
+        if (lightboxActiveKey === key && ov.classList.contains('visible')) {
+            closeChartLightbox();
+            return;
+        }
+
+        if (lightboxChartInstance) {
+            lightboxChartInstance.destroy();
+            lightboxChartInstance = null;
+        }
+
+        lightboxActiveKey = key;
+        lightboxSourceChart = sourceChart;
+        if (titleEl) titleEl.textContent = title;
+
+        const ctx = canvas.getContext('2d');
+        let dataCopy;
+        try {
+            dataCopy = JSON.parse(JSON.stringify(sourceChart.data));
+        } catch (e) {
+            return;
+        }
+        applyLightboxLinePointStyle(dataCopy, sourceChart.config.type);
+
+        let optionsCopy;
+        try {
+            optionsCopy = JSON.parse(JSON.stringify(sourceChart.options));
+        } catch (e) {
+            optionsCopy = {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                plugins: defaultChartOptions.plugins,
+                scales: defaultChartOptions.scales
+            };
+        }
+        optionsCopy.maintainAspectRatio = false;
+        optionsCopy.responsive = true;
+        optionsCopy.animation = false;
+
+        lightboxChartInstance = new Chart(ctx, {
+            type: sourceChart.config.type,
+            data: dataCopy,
+            options: optionsCopy
+        });
+
+        ov.classList.add('visible');
+        ov.setAttribute('aria-hidden', 'false');
+        updateLightboxExpandButtons();
+        requestAnimationFrame(() => {
+            if (lightboxChartInstance) lightboxChartInstance.resize();
+        });
+    }
+
+    function initChartLightboxControls() {
+        const overlay = document.getElementById('chartLightboxOverlay');
+        const panel = document.getElementById('chartLightboxPanel');
+        const closeBtn = document.getElementById('chartLightboxClose');
+        if (panel) panel.addEventListener('click', (e) => e.stopPropagation());
+        if (overlay) overlay.addEventListener('click', closeChartLightbox);
+        if (closeBtn) closeBtn.addEventListener('click', (e) => { e.stopPropagation(); closeChartLightbox(); });
+
+        const chartByKey = {
+            humidity: () => humisityChartupdater,
+            temperature: () => temperatureChartupdater,
+            ec: () => ecChartUpdater,
+            co2: () => co2Chartupdater,
+            tds: () => tdsChartUpdater
+        };
+        const titles = {
+            humidity: 'Humidity',
+            temperature: 'Temperature',
+            ec: 'EC',
+            co2: 'CO2 level',
+            tds: 'TDS'
+        };
+
+        document.querySelectorAll('.chart-expand-btn[data-lightbox-key]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const key = btn.dataset.lightboxKey;
+                const getChart = chartByKey[key];
+                if (!getChart) return;
+                const ch = getChart();
+                if (!ch) return;
+                openChartLightbox(key, titles[key] || key, ch);
+            });
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && overlay && overlay.classList.contains('visible')) closeChartLightbox();
+        });
+
+        window.addEventListener('resize', () => {
+            if (lightboxChartInstance) {
+                requestAnimationFrame(() => lightboxChartInstance.resize());
+            }
+        });
+    }
+    initChartLightboxControls();
+
     // === pH Gauge JavaScript (Copied & Adapted) ===
     const phValueDisplayElement = document.getElementById('phValueDisplay'); // Renamed variable for clarity
 
@@ -1659,6 +2108,11 @@ function stopRealtimeUpdates() {
 
 
     function setTemperature(temp) {
+        if (typeof temp !== 'number' || !Number.isFinite(temp)) {
+            gaugeValueText.textContent = 'N/A';
+            gaugeFill.style.transform = 'rotate(0turn)';
+            return;
+        }
         const clampedTemp = Math.max(MIN_TEMP, Math.min(MAX_TEMP, temp));
         const fillPercentage = (clampedTemp - MIN_TEMP) / (MAX_TEMP - MIN_TEMP);
         const rotation = fillPercentage * 0.5;
@@ -1676,10 +2130,10 @@ function stopRealtimeUpdates() {
     const currentTemperature = 25; // Попробуй разные значения: 10, 18, 24, 25, 28, 40
     // // ----------------------------------------
     //
-    setTemperature(currentTemperature);
+    setTemperature(null);
 
 
-// === Video Switching Logic ===
+// === Video Switching Logic (HLS через MediaMTX) ===
 const cameraSelect = document.getElementById('cameraSelect');
 const streamContainer = document.getElementById('cameraStreamContainer');
 
@@ -1690,67 +2144,59 @@ const cameraPaths = {
     'cam2': 'cam1'
 };
 
+const _isDirectIP = /^\d+\.\d+\.\d+\.\d+$/.test(window.location.hostname);
+const _camHLS = _isDirectIP ? `http://${window.location.hostname}:8888` : (getAppBase() + '/hls-cam');
+
+let activeHlsPlayer = null;
+
 function loadCameraStream(camId) {
-    // alert('isMobile = ' + isMobile + ', camId = ' + camId);
     if (!streamContainer) return;
+
+    if (activeHlsPlayer) {
+        activeHlsPlayer.destroy();
+        activeHlsPlayer = null;
+    }
     streamContainer.innerHTML = '';
 
     const path = cameraPaths[camId];
     if (!path) return;
 
-    const hlsUrl = `http://10.1.10.144:8888/${path}/index.m3u8`;
-    const webrtcUrl = `http://10.1.10.144:8889/${path}`;
+    const hlsUrl = `${_camHLS}/${path}/index.m3u8`;
 
-    if (isMobile) {
-        const video = document.createElement('video');
-        video.controls = true;
-        video.autoplay = true;
-        video.muted = true;
-        video.playsInline = true;
-        video.style.cssText = "width:100%;height:100%;object-fit:cover;border-radius:8px";
+    const video = document.createElement('video');
+    video.controls = isMobile;
+    video.autoplay = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.style.cssText = "display:block";
 
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-            // iOS Safari — нативный HLS
-            video.src = hlsUrl;
-            video.load();
-        } else if (Hls.isSupported()) {
-            // Android Chrome — hls.js
-            const hlsPlayer = new Hls({
-                lowLatencyMode: false,
-                enableWorker: true,
-                liveSyncDurationCount: 2,
-                liveMaxLatencyDurationCount: 4,
-                maxBufferLength: 4,
-                maxMaxBufferLength: 8,
-                liveDurationInfinity: true,
-            });
-            hlsPlayer.loadSource(hlsUrl);
-            hlsPlayer.attachMedia(video);
-            hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
-                video.play().catch(e => console.warn('Autoplay blocked:', e));
-            });
-            hlsPlayer.on(Hls.Events.ERROR, (event, data) => {
-                console.error('HLS error:', data);
-            });
-        }
-
-        streamContainer.appendChild(video);
-
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = hlsUrl;
+        video.load();
+        video.play().catch(e => console.warn('Autoplay blocked:', e));
+    } else if (window.Hls && Hls.isSupported()) {
+        activeHlsPlayer = new Hls({
+            lowLatencyMode: false,
+            enableWorker: true,
+            liveSyncDurationCount: 2,
+            liveMaxLatencyDurationCount: 4,
+            maxBufferLength: 4,
+            maxMaxBufferLength: 8,
+            liveDurationInfinity: true,
+        });
+        activeHlsPlayer.loadSource(hlsUrl);
+        activeHlsPlayer.attachMedia(video);
+        activeHlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
+            video.play().catch(e => console.warn('Autoplay blocked:', e));
+        });
+        activeHlsPlayer.on(Hls.Events.ERROR, (event, data) => {
+            console.error('HLS error:', data);
+        });
     } else {
-        // 💻 ПК/ноутбук → WebRTC (iframe) — без изменений
-        const iframe = document.createElement('iframe');
-        iframe.src = webrtcUrl;
-        iframe.setAttribute('frameborder', '0');
-        iframe.setAttribute('allow', 'autoplay; camera; microphone');
-        iframe.setAttribute('allowfullscreen', '');
-        iframe.style.cssText = "width:100%;height:100%;border:none;border-radius:8px";
-
-        const overlay = document.createElement('div');
-        overlay.className = 'stream-overlay';
-
-        streamContainer.appendChild(iframe);
-        streamContainer.appendChild(overlay);
+        console.error('HLS is not supported in this browser.');
     }
+
+    streamContainer.appendChild(video);
 }
 
 if (cameraSelect && streamContainer) {
@@ -1762,35 +2208,30 @@ if (cameraSelect && streamContainer) {
     console.error("Could not find camera select or stream container.");
 }
 
-// Проверяем, что элементы существуют
-if (cameraSelect && streamContainer) {
-    // Добавляем обработчик события на изменение выбора в списке
-    cameraSelect.addEventListener('change', function () {
-        loadCameraStream(this.value); // Загружаем стрим для выбранной камеры
-    });
 
-    // Загружаем стрим для камеры, выбранной по умолчанию, при первой загрузке страницы
-    loadCameraStream(cameraSelect.value);
-} else {
-    console.error("Could not find camera select dropdown or stream container element.");
-}
+    const _demoMode = new URLSearchParams(window.location.search).has('demo');
 
-
-    function updateData(dateString = null) { // Добавляем опциональный параметр dateString
-    let fetchUrl = '/data'; // URL по умолчанию для "Now"
+    function updateData(dateString = null) {
+    let fetchUrl = _demoMode ? getAppBase() + '/data?simulate=1' : getAppBase() + '/data';
     let isHistoricalData = false;
 
     if (dateString && dateString !== 'now') {
-        fetchUrl = `http://10.1.10.144:5000/data_by_date?date=${dateString}`;
+        fetchUrl = getAppBase() + `/data_by_date?date=${dateString}`;
         isHistoricalData = true;
         console.log(`Fetching historical data for: ${dateString}`);
     } else {
-        console.log("Fetching real-time data (Now)");
+        console.log(_demoMode ? "Demo mode — simulated data" : "Fetching real-time data (Now)");
     }
 
-        fetch(fetchUrl)
+        fetch(fetchUrl, { headers: getAuthHeaders() })
 
-            .then(response => response.json())
+            .then(response => {
+                if (response.status === 401) {
+                    redirectToLogin();
+                    throw new Error('Unauthorized');
+                }
+                return response.json();
+            })
         .then(data => {
              // --- НАЧАЛО ИЗМЕНЕНИЙ ДЛЯ СПИСКА ДАТ ---
             const dateSelectElement = document.getElementById('dateSelect');
@@ -1842,8 +2283,8 @@ if (cameraSelect && streamContainer) {
                 });
             }
 
-                setTemperature(data.air_temperature.toFixed(1));
-            lightValueText.textContent = `${Math.round(data.light_level)}\nlm`;
+                setTemperature(data.air_temperature);
+            lightValueText.textContent = Number.isFinite(data.light_level) ? `${Math.round(data.light_level)}\nlm` : 'N/A';
             if (substrateMoistureChart && data.soil1 !== undefined) {
                 substrateMoistureChart.data.datasets[0].data = [
                     data.soil1, data.soil2, data.soil3, data.soil4, data.soil5
@@ -1853,9 +2294,10 @@ if (cameraSelect && streamContainer) {
             // Исправлено отображение погоды
             weatherValueText.textContent = data.weather_temp !== null ? `${data.weather_temp}°C` : 'N/A';
 
-                if (temperatureChartupdater) { // Убрал data.temperature_data из условия, проверим ниже
+                if (temperatureChartupdater) {
                     temperatureChartupdater.data.labels = [];
-                    temperatureChartupdater.data.datasets.forEach(ds => ds.data = []);
+                    temperatureChartupdater.data.datasets[0].data = [];
+                    temperatureChartupdater.data.datasets[1].data = [];
 
                     if (data.temperature_data && Array.isArray(data.temperature_data)) {
                         data.temperature_data.forEach(point => {
@@ -1863,14 +2305,16 @@ if (cameraSelect && streamContainer) {
                                 .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
                             temperatureChartupdater.data.labels.push(time);
                             temperatureChartupdater.data.datasets[0].data.push(point.air_temperature);
-                            if (temperatureChartupdater.data.datasets[1]) {
-                               temperatureChartupdater.data.datasets[1].data.push(null);
-                            }
+                            temperatureChartupdater.data.datasets[1].data.push(null);
                         });
                     }
 
-                    // ИСПРАВЛЕНИЕ ЗДЕСЬ: Проверка на null и Array.isArray
-                    if (data.temperature_data_prediction && Array.isArray(data.temperature_data_prediction)) {
+                    if (data.temperature_data_prediction && Array.isArray(data.temperature_data_prediction) && data.temperature_data_prediction.length > 0) {
+                        const lastIdx = temperatureChartupdater.data.datasets[0].data.length - 1;
+                        if (lastIdx >= 0) {
+                            temperatureChartupdater.data.datasets[1].data[lastIdx] =
+                                temperatureChartupdater.data.datasets[0].data[lastIdx];
+                        }
                         data.temperature_data_prediction.forEach(point => {
                             const time = new Date(point.timestamp)
                                 .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
@@ -1880,44 +2324,12 @@ if (cameraSelect && streamContainer) {
                         });
                     }
                     temperatureChartupdater.update();
-                } else { // Этот блок вызывается, если temperatureChartupdater еще не создан
-                    const ctx = document.getElementById('temperatureChart').getContext('2d');
-                    temperatureChartupdater = new Chart(ctx, {
-                        type: 'line',
-                        data: {
-                            labels: (data.temperature_data && Array.isArray(data.temperature_data)) ? data.temperature_data.map(point => {
-                                const date = new Date(point.timestamp);
-                                return date.toLocaleTimeString([], {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                    second: '2-digit'
-                                });
-                            }) : [],
-                            datasets: [{
-                                label: 'Real Temperature',
-                                data: (data.temperature_data && Array.isArray(data.temperature_data)) ? data.temperature_data.map(point => point.air_temperature) : [],
-                                borderColor: 'rgba(75, 192, 192, 1)',
-                                borderWidth: 1,
-                                fill: false
-                            },
-                            {
-                                label: 'Prediction Temperature',
-                                data: (data.temperature_data_prediction && Array.isArray(data.temperature_data_prediction)) ? data.temperature_data_prediction.map(p => p.forecast_temperature) : [], // Добавлено начальное заполнение, если есть
-                                borderColor: 'rgba(255, 99, 132, 1)',
-                                backgroundColor: 'rgba(255, 99, 132, 0.2)',
-                                borderDash: [5, 5],
-                                tension: 0.3,
-                                showLine: true,
-                                pointRadius: 3,
-                            }]
-                        },
-                        options: { /* ... ваши опции ... */ }
-                    });
                 }
 
-                if (humisityChartupdater) { // Убрал data.humidity_data из условия, проверим ниже
+                if (humisityChartupdater) {
                     humisityChartupdater.data.labels = [];
-                    humisityChartupdater.data.datasets.forEach(ds => ds.data = []);
+                    humisityChartupdater.data.datasets[0].data = [];
+                    humisityChartupdater.data.datasets[1].data = [];
 
                     if (data.humidity_data && Array.isArray(data.humidity_data)) {
                         data.humidity_data.forEach(point => {
@@ -1925,14 +2337,16 @@ if (cameraSelect && streamContainer) {
                                 .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
                             humisityChartupdater.data.labels.push(time);
                             humisityChartupdater.data.datasets[0].data.push(point.air_humidity);
-                            if (humisityChartupdater.data.datasets[1]) {
-                                humisityChartupdater.data.datasets[1].data.push(null);
-                            }
+                            humisityChartupdater.data.datasets[1].data.push(null);
                         });
                     }
 
-                    // ИСПРАВЛЕНИЕ ЗДЕСЬ: Проверка на null и Array.isArray
-                    if (data.humidity_data_prediction && Array.isArray(data.humidity_data_prediction)) {
+                    if (data.humidity_data_prediction && Array.isArray(data.humidity_data_prediction) && data.humidity_data_prediction.length > 0) {
+                        const lastIdx = humisityChartupdater.data.datasets[0].data.length - 1;
+                        if (lastIdx >= 0) {
+                            humisityChartupdater.data.datasets[1].data[lastIdx] =
+                                humisityChartupdater.data.datasets[0].data[lastIdx];
+                        }
                         data.humidity_data_prediction.forEach(point => {
                             const time = new Date(point.timestamp)
                                 .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
@@ -1942,36 +2356,6 @@ if (cameraSelect && streamContainer) {
                         });
                     }
                     humisityChartupdater.update();
-                } else { // Этот блок вызывается, если humisityChartupdater еще не создан
-                    const ctx = document.getElementById('humidityChart').getContext('2d');
-                    humisityChartupdater = new Chart(ctx, {
-                        type: 'line',
-                        data: {
-                            labels: (data.humidity_data && Array.isArray(data.humidity_data)) ? data.humidity_data.map(point => {
-                                const date = new Date(point.timestamp);
-                                return date.toLocaleTimeString([], {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                    second: '2-digit'
-                                });
-                            }) : [],
-                            datasets: [{ // Обратите внимание, что оригинальный код инициализации создавал 2 датасета. Этот блок else создавал только 1.
-                                label: 'Humidity', // или 'Humidity %' как в глобальной инициализации
-                                data: (data.humidity_data && Array.isArray(data.humidity_data)) ? data.humidity_data.map(point => point.air_humidity) : [],
-                                borderColor: chartColor, // Используйте chartColor или 'rgba(75, 192, 192, 1)'
-                                tension: 0.5, // из глобальной инициализации
-                                fill: true, // из глобальной инициализации
-                                // ... другие свойства из глобальной инициализации dataset[0]
-                            },
-                            {
-                                label: 'Prediction Humidity', // из глобальной инициализации
-                                data: (data.humidity_data_prediction && Array.isArray(data.humidity_data_prediction)) ? data.humidity_data_prediction.map(p => p.forecast_humidity) : [], // Добавлено начальное заполнение
-                                borderColor: 'rgb(255,195,0)', // из глобальной инициализации
-                                // ... другие свойства из глобальной инициализации dataset[1]
-                            }]
-                        },
-                        options: { /* ... ваши опции, желательно идентичные глобальной инициализации ... */ }
-                    });
                 }
 
                 if (co2Chartupdater) {
@@ -1991,68 +2375,41 @@ if (cameraSelect && streamContainer) {
                     co2Chartupdater.update();
                 }
 
-                if (ectcsChartUpdater) {
-                    ectcsChartUpdater.data.labels = [];
-                    if (ectcsChartUpdater.data.datasets && ectcsChartUpdater.data.datasets.length >= 2) {
-                        ectcsChartUpdater.data.datasets[0].data = [];
-                        ectcsChartUpdater.data.datasets[1].data = [];
-                    } else {
-                        console.error("Ошибка: Датасеты для графика EC/TDS не найдены или их меньше двух!");
-                        // return; // Можно раскомментировать, если это критично
+                if (ecChartUpdater) {
+                    ecChartUpdater.data.labels = [];
+                    if (ecChartUpdater.data.datasets && ecChartUpdater.data.datasets.length > 0) {
+                        ecChartUpdater.data.datasets[0].data = [];
                     }
 
-                    if (data.ec_data && Array.isArray(data.ec_data)) { // Добавлена проверка Array.isArray
-                        data.ec_data.forEach((ec_point, index) => {
-                            const time = new Date(ec_point.timestamp)
+                    if (data.ec_data && Array.isArray(data.ec_data)) {
+                        data.ec_data.forEach(point => {
+                            const time = new Date(point.timestamp)
                                 .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
-                            ectcsChartUpdater.data.labels.push(time);
-
-                            if (typeof ec_point.ec !== 'undefined') {
-                                ectcsChartUpdater.data.datasets[0].data.push(ec_point.ec);
-                            } else {
-                                ectcsChartUpdater.data.datasets[0].data.push(null);
-                                console.warn(`Отсутствует значение 'ec' в ec_data по индексу ${index}`);
-                            }
-
-                            // Добавлена проверка Array.isArray для data.tds_data
-                            if (data.tds_data && Array.isArray(data.tds_data) && data.tds_data[index] && typeof data.tds_data[index].tds !== 'undefined') {
-                                ectcsChartUpdater.data.datasets[1].data.push(data.tds_data[index].tds);
-                            } else {
-                                ectcsChartUpdater.data.datasets[1].data.push(null);
-                                if (index === 0) { // Логируем предупреждение только один раз
-                                    if (!data.tds_data || !Array.isArray(data.tds_data)) {
-                                        console.warn("Массив tds_data отсутствует или не является массивом. Данные TDS не будут отображены.");
-                                    } else if (data.tds_data.length !== data.ec_data.length) {
-                                        console.warn("Массивы ec_data и tds_data имеют разную длину. Данные TDS могут отображаться некорректно.");
-                                    } else if (data.tds_data[index] && typeof data.tds_data[index].tds === 'undefined') {
-                                        console.warn(`Отсутствует значение 'tds' в tds_data по индексу ${index} (и возможно в других).`);
-                                    }
-                                }
-                            }
+                            ecChartUpdater.data.labels.push(time);
+                            ecChartUpdater.data.datasets[0].data.push(point.ec);
                         });
-                    } else {
-                        console.log("Нет данных (ec_data пуст или не массив) для обновления графика EC/TDS.");
                     }
-                    ectcsChartUpdater.update();
+                    ecChartUpdater.update();
                 }
 
-//
-//                 if (waterChartupdater) {
-//     waterChartupdater.data.labels = [];
-//     if (waterChartupdater.data.datasets && waterChartupdater.data.datasets.length > 0) {
-//         waterChartupdater.data.datasets[0].data = [];
-//     }
-//
-//     data.turbidity_data.forEach(point => {
-//         const time = new Date(point.timestamp)
-//             .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-//         waterChartupdater.data.labels.push(time);
-//         waterChartupdater.data.datasets[0].data.push(point.turbidity);
-//     });
-//
-//     waterChartupdater.update();
-// }
+                if (tdsChartUpdater) {
+                    tdsChartUpdater.data.labels = [];
+                    if (tdsChartUpdater.data.datasets && tdsChartUpdater.data.datasets.length > 0) {
+                        tdsChartUpdater.data.datasets[0].data = [];
+                    }
 
+                    if (data.tds_data && Array.isArray(data.tds_data)) {
+                        data.tds_data.forEach(point => {
+                            const time = new Date(point.timestamp)
+                                .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+                            tdsChartUpdater.data.labels.push(time);
+                            tdsChartUpdater.data.datasets[0].data.push(point.tds);
+                        });
+                    }
+                    tdsChartUpdater.update();
+                }
+
+                syncChartLightboxFromSource();
 
             const lightIndicator = document.getElementById('lightIndicator');
                     lightIndicator.src = data.light_level < 1

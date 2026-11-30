@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="app-base" content="{{ app_base }}" />
   <title>Journal Form History</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   <script src="{{ url_for('static', filename='auth.js') }}"></script>
@@ -17,8 +18,8 @@
     <button id="closeMenu" class="close-btn" aria-label="Close menu">×</button>
     <nav class="side-nav">
       <ul>
-        <li><a href="/dashboard-new">Dashboard</a></li>
-        <li><a href="/history">Manage</a></li>
+        <li><a href="{{ url_for('dashboard_home') }}">Dashboard</a></li>
+        <li><a href="{{ app_base }}/history/">Manage</a></li>
       </ul>
     </nav>
   </div>
@@ -62,7 +63,7 @@
               </svg>
             </button>
           </div>
-          <button id="addEntryBtn" class="add-entry-btn" onclick="location.href='journal'">Add Entry</button>
+          <button id="addEntryBtn" class="add-entry-btn" onclick="location.href='{{ app_base }}/journal'">Add Entry</button>
         </div>             
       </div>      
       
@@ -153,7 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 </script>
-  <script src="../static/script.js"></script>
+  <script src="{{ url_for('static', filename='script.js') }}"></script>
 
 </body>
 </html>

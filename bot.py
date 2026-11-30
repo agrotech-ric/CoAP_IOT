@@ -17,7 +17,11 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.fsm.context import FSMContext # <-- Для машины состояний
 from aiogram.fsm.state import State, StatesGroup # <-- Для машины состояний
 # --- Конфигурация ---
-BOT_TOKEN = "***REMOVED***"
+from runtime_config import load_runtime_env
+load_runtime_env()
+BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+if not BOT_TOKEN:
+    raise RuntimeError("BOT_TOKEN is not configured")
 DB_FILE = "telegram_users.db"
 
 # Настройка логирования

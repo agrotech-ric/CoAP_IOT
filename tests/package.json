@@ -1,0 +1,7 @@
+{
+  "name": "coap-frontend-security-tests",
+  "private": true,
+  "engines": { "node": ">=24.15.0" },
+  "devDependencies": { "jsdom": "31.0.1" },
+  "scripts": { "test": "node frontend_security.cjs" }
+}

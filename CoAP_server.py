@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-from flask import Flask, request,make_response,Response, jsonify, render_template, send_file
+from flask import Flask, request,make_response,Response, jsonify, render_template, send_file, send_from_directory, session, url_for
 import csv
 import datetime
 import os
@@ -7,18 +7,243 @@ from flask import send_file
 from flask_cors import CORS
 import requests
 from collections import deque
-from dotenv import load_dotenv
-from chatbot_utils import completeChat
+from runtime_config import load_runtime_env
+from sensor_utils import finite_number, validate_readings
+import jwt
+from chatbot_utils import completeChat, ChatServiceError
 import io
 import zipfile
+import json
+import math
+import random
+import sys
+import threading
+import subprocess
+import hmac
+import fcntl
+import tempfile
+import uuid
+from functools import wraps
+from zoneinfo import ZoneInfo
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.utils import secure_filename
+
+load_runtime_env()
+
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+app.secret_key = os.getenv("FLASK_SECRET_KEY")
+if not app.secret_key or len(app.secret_key) < 32:
+    raise RuntimeError("Set an independent FLASK_SECRET_KEY of at least 32 characters")
+JWT_SECRET = os.getenv("JWT_SECRET", "")
+if len(JWT_SECRET) < 32:
+    raise RuntimeError("Set JWT_SECRET shared with the authentication service")
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=True,
+)
+
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+PHOTO_UPLOAD_DIR = os.getenv(
+    "PHOTO_UPLOAD_DIR",
+    os.path.join(PROJECT_DIR, "uploads", "photos"),
+)
+PHOTO_MAX_BYTES = 20 * 1024 * 1024
+LOCAL_TIMEZONE = ZoneInfo("Asia/Almaty")
+app.config["MAX_CONTENT_LENGTH"] = PHOTO_MAX_BYTES
+
+
+@app.after_request
+def security_headers(response):
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Referrer-Policy'] = 'same-origin'
+    if (response.is_json or request.path.startswith(('/top-secret', '/photos'))):
+        response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.context_processor
+def inject_app_base():
+    return {"app_base": request.script_root or ""}
+
+
+def _get_bearer_token():
+    auth = request.headers.get('Authorization', '')
+    if auth.startswith('Bearer '):
+        return auth[7:].strip()
+    return None
+
+
+def _jwt_token_valid(token):
+    if not token or len(token) > 8192:
+        return False
+    try:
+        claims = jwt.decode(
+            token, JWT_SECRET, algorithms=["HS256"],
+            options={"require": ["exp", "userID", "role"]},
+        )
+        return (
+            isinstance(claims["userID"], str) and bool(claims["userID"])
+            and claims["role"] in ("admin", "user")
+        )
+    except (jwt.InvalidTokenError, TypeError, ValueError):
+        return False
+
+
+def require_jwt(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not _jwt_token_valid(_get_bearer_token()):
+            return jsonify({"error": "Unauthorized"}), 401
+        return f(*args, **kwargs)
+    return decorated
+
+
+def require_photo_api_key(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        expected_token = os.getenv("PHOTO_UPLOAD_TOKEN", "").strip()
+        if not expected_token:
+            return jsonify({"error": "Photo upload is not configured"}), 503
+
+        supplied_token = request.headers.get("X-API-Key", "")
+        if not hmac.compare_digest(supplied_token, expected_token):
+            return jsonify({"error": "Unauthorized"}), 401
+        return f(*args, **kwargs)
+    return decorated
+
+
+def require_photo_gallery_access(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if session.get("photo_gallery_authenticated") is True:
+            return f(*args, **kwargs)
+
+        return jsonify({"error": "Unauthorized"}), 401
+    return decorated
+
+
+def _detect_photo_extension(header):
+    if header.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def _chat_json_response(payload: dict, status_code: int = 200) -> Response:
+    """Всегда валидный JSON для /chat — обход сбоев jsonify на нестандартных типах."""
+    try:
+        body = json.dumps(payload, ensure_ascii=False, default=str)
+    except (TypeError, ValueError) as ser_err:
+        body = json.dumps(
+            {
+                "reply": None,
+                "error": f"Ошибка сериализации ответа: {ser_err}",
+            },
+            ensure_ascii=False,
+        )
+        status_code = 500
+    return Response(
+        body,
+        status=status_code,
+        mimetype="application/json; charset=utf-8",
+    )
+
+
+@app.errorhandler(500)
+def handle_500(e):
+    # JSON вместо HTML-страницы Werkzeug (важно для fetch().json() на клиенте)
+    print(f"HTTP 500 handler: {e!r}")
+    return _chat_json_response(
+        {
+            "reply": None,
+            "error": "Внутренняя ошибка сервера. Подробности — в консоли, где запущен Python.",
+        },
+        status_code=500,
+    )
+
+
+@app.errorhandler(413)
+def handle_file_too_large(_error):
+    return jsonify({
+        "error": "Photo is too large",
+        "max_bytes": PHOTO_MAX_BYTES,
+    }), 413
+
+
+# --------------- Forecast cache (module-level) ---------------
+_forecast_cache = {
+    'temperature': {'mtime': 0, 'first_ts': None, 'values': []},
+    'humidity':    {'mtime': 0, 'first_ts': None, 'values': []},
+}
+_forecast_lock = threading.Lock()
+
+def _read_forecast_csv(filepath, column):
+    first_ts = None
+    values = []
+    try:
+        with open(filepath, 'r', newline='') as f:
+            reader = csv.DictReader(f)
+            previous_ts = None
+            for row in reader:
+                val = finite_number(row.get(column))
+                try:
+                    timestamp = datetime.datetime.fromisoformat(row.get("timestamp", "").strip())
+                except (ValueError, AttributeError):
+                    return None, []
+                if val is None:
+                    return None, []
+                if previous_ts is not None and (timestamp - previous_ts).total_seconds() != 6:
+                    return None, []
+                if first_ts is None:
+                    first_ts = timestamp
+                previous_ts = timestamp
+                values.append(val)
+
+    except Exception as e:
+        print(f"Forecast cache read error ({filepath}): {e}")
+    return first_ts, values
+
+def get_cached_forecast(key, filepath, column):
+    """Return (first_ts, [values]) from cache; reload only when file changes."""
+    cache = _forecast_cache[key]
+    try:
+        info = os.stat(filepath)
+        mtime = (info.st_mtime_ns, info.st_size, info.st_ino)
+    except OSError:
+        return None, []
+    if mtime != cache['mtime']:
+        first_ts, values = _read_forecast_csv(filepath, column)
+        smoothed = _smooth_values(values, window=8) if values else []
+        with _forecast_lock:
+            cache['mtime'] = mtime
+            cache['first_ts'] = first_ts
+            cache['values'] = smoothed
+    return cache['first_ts'], cache['values']
+
+
+def _smooth_values(values, window=30):
+    """Centered moving average to remove sensor/model noise."""
+    n = len(values)
+    if n < window:
+        return values
+    half = window // 2
+    out = []
+    for i in range(n):
+        lo = max(0, i - half)
+        hi = min(n, i + half + 1)
+        out.append(sum(values[lo:hi]) / (hi - lo))
+    return out
 
 data_folder = 'box_data'
 # Ожидаемые устройства (ESP32)
 EXPECTED_DEVICES = ["esp1", "esp_water_test"]
 
-load_dotenv()
-file_path = os.getenv("SYSTEM_PROMPT_FILE")
+file_path = os.getenv("SYSTEM_PROMPT_FILE", os.path.join(PROJECT_DIR, "system_prompt.txt"))
 
 with open(file_path, "r", encoding="utf-8") as f:
     SYSTEM_PROMPT_BASE = f.read()
@@ -32,31 +257,44 @@ lon = os.getenv("LON")
 
 
 
-url = (
+import time as _time
+
+WEATHER_API_URL = (
     "https://api.open-meteo.com/v1/forecast"
     f"?latitude={lat}&longitude={lon}"
-    # запрашиваем текущую погоду: переменные, которые нас интересуют
     "&current=temperature_2m,wind_speed_10m,wind_direction_10m,weathercode"
-    # дополнительно можно запросить прогноз по часам, если нужно
-    "&hourly=temperature_2m,wind_speed_10m,wind_direction_10m"
-    # задаём юнит и таймзону, если нужно
     "&wind_speed_unit=kmh&temperature_unit=celsius&timezone=auto"
-)
+) if lat and lon else None
 
-try:
-    resp = requests.get(url, timeout=10)
-    if resp.status_code == 200:
-        data = resp.json()
-        current = data.get("current", {})
-        print("Температура:", current.get("temperature_2m"), "°C")
-        print("Скорость ветра:", current.get("wind_speed_10m"), "км/ч")
-        print("Направление ветра:", current.get("wind_direction_10m"), "°")
-        print("Погодный код (weathercode):", current.get("weathercode"))
-        print("Время измерения:", current.get("time"))
-    else:
-        print("Ошибка при запросе погоды:", resp.status_code, resp.text)
-except requests.exceptions.RequestException as e:
-    print("ОШИБКА: Не удалось получить данные о погоде. Причина:", e)
+_weather_cache = {"current": {}, "last_fetch": 0}
+WEATHER_CACHE_TTL = 600  # 10 minutes
+
+def get_cached_weather():
+    """Returns cached weather data, refreshing from Open-Meteo at most once per WEATHER_CACHE_TTL."""
+    now = _time.time()
+    if now - _weather_cache["last_fetch"] < WEATHER_CACHE_TTL and _weather_cache["current"]:
+        return _weather_cache["current"]
+
+    if not WEATHER_API_URL:
+        print("WEATHER: LAT/LON not configured, skipping weather fetch")
+        return _weather_cache["current"]
+
+    try:
+        resp = requests.get(WEATHER_API_URL, timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            _weather_cache["current"] = data.get("current", {})
+            _weather_cache["last_fetch"] = now
+            print(f"WEATHER: updated, temp={_weather_cache['current'].get('temperature_2m')}°C")
+        else:
+            print(f"WEATHER: API error {resp.status_code}")
+    except requests.exceptions.RequestException as e:
+        print(f"WEATHER: fetch failed — {e}")
+
+    return _weather_cache["current"]
+
+# Weather is fetched on demand, not during module import.
+
 
 # Убедитесь, что папка существует
 os.makedirs('box_data', exist_ok=True)
@@ -88,14 +326,13 @@ def get_growbox_data_for_date(date_str=None):
     """
 
     # Функция для безопасного преобразования в float
-    def safe_float(val, default=0.0):
-        try:
-            return float(val) if val else default
-        except (ValueError, TypeError):
-            return default
+    def safe_float(val, default=None):
+        return finite_number(val, default)
 
     is_historical = False
     requested_date = date_str if date_str and date_str != 'now' else None
+    if requested_date:
+        datetime.date.fromisoformat(requested_date)
 
     # Определяем имя файла
     filename_date = requested_date or datetime.datetime.now().strftime("%Y-%m-%d")
@@ -123,14 +360,11 @@ def get_growbox_data_for_date(date_str=None):
                 "ph_level", "ec", "tds", "turbidity", "co2",
                 "air_temperature", "air_humidity", "light_level", "water_temperature"
             ]
-            sums = {field: 0.0 for field in fields_to_average}
-            count = len(all_rows)
-
-            for row in all_rows:
-                for field in fields_to_average:
-                    sums[field] += safe_float(row.get(field))
-
-            data = {field: (sums[field] / count) for field in fields_to_average}
+            data = {}
+            for field in fields_to_average:
+                readings = [safe_float(row.get(field)) for row in all_rows]
+                readings = [value for value in readings if value is not None]
+                data[field] = sum(readings) / len(readings) if readings else None
             # --- ВАЖНО: сохраняем реальный timestamp последнего замера за тот день ---
             data["timestamp"] = last_row_in_file.get("timestamp")
 
@@ -146,6 +380,13 @@ def get_growbox_data_for_date(date_str=None):
         print(f"Ошибка при чтении данных из {csv_filename}: {e}")
         return None, requested_date is not None, requested_date
 
+UPSTREAM_API_URL = os.getenv('UPSTREAM_API_URL', 'http://127.0.0.1:8080').rstrip('/')
+_PROXY_SKIP_HEADERS = frozenset({
+    'host', 'x-forwarded-prefix', 'connection', 'content-length',
+    'transfer-encoding', 'keep-alive', 'upgrade', 'proxy-authorization',
+})
+
+
 @app.route('/api/<path:path>', methods=['OPTIONS', 'GET', 'POST', 'PUT', 'DELETE'])
 def proxy(path):
     # 1) Префлайт: отвечаем сами, без обхода на Go
@@ -159,13 +400,26 @@ def proxy(path):
         return resp
 
     # 2) Все остальные запросы проксируем на Go
-    url = f'http://10.1.10.144:8080/{path}'
-    resp = requests.request(
-        method=request.method,
-        url=url,
-        headers={k: v for k, v in request.headers if k != 'Host'},
-        json=request.get_json(silent=True)
-    )
+    url = f'{UPSTREAM_API_URL}/{path}'
+    upstream_headers = {
+        k: v for k, v in request.headers
+        if k.lower() not in _PROXY_SKIP_HEADERS
+    }
+    try:
+        resp = requests.request(
+            method=request.method,
+            url=url,
+            headers=upstream_headers,
+            params=list(request.args.items(multi=True)),
+            data=request.get_data(),
+            timeout=(3.05, 20),
+            allow_redirects=True,
+        )
+    except requests.Timeout:
+        return jsonify({"error": "Authentication/API service timed out"}), 504
+    except requests.RequestException:
+        app.logger.warning("Upstream API unavailable")
+        return jsonify({"error": "Authentication/API service unavailable"}), 502
 
     # 3) Убираем хиды, которые не нужны в браузеру
     excluded = ['content-encoding', 'content-length', 'transfer-encoding', 'connection']
@@ -174,11 +428,26 @@ def proxy(path):
     # 4) Возвращаем ответ Go с кодом и телом
     return Response(resp.content, resp.status_code, headers)
 
+def _append_sensor_row(filename, headers, row):
+    with open(filename, 'a', newline='') as csvfile:
+        fcntl.flock(csvfile.fileno(), fcntl.LOCK_EX)
+        try:
+            writer = csv.writer(csvfile)
+            if os.fstat(csvfile.fileno()).st_size == 0:
+                writer.writerow(headers)
+            writer.writerow(row)
+            csvfile.flush()
+        finally:
+            fcntl.flock(csvfile.fileno(), fcntl.LOCK_UN)
+
+
 @app.route('/sensor/data', methods=['POST'])
 def receive_sensor_data():
     try:
-        data = request.json  # Получаем JSON
-        print(f"Получены данные: {data}") # Добавлено для отладки
+        try:
+            data = validate_readings(request.get_json(silent=True))
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
         if not data or "device_id" not in data:
             return jsonify({"error": "Invalid request format or missing device_id"}), 400
 
@@ -186,7 +455,7 @@ def receive_sensor_data():
         if device_id not in EXPECTED_DEVICES: # Проверка, что устройство ожидаемое
             return jsonify({"error": f"Unknown device: {device_id}"}), 400
 
-        # Данные обрабатываются немедленно, буфер и блокировка не нужны
+        # Append atomically under a process-safe CSV lock.
 
         timestamp = datetime.datetime.now().isoformat()
 
@@ -207,20 +476,14 @@ def receive_sensor_data():
             data.get("co2", ""),
             data.get("temperature", ""),  # Будет записано в столбец 'air_temperature'
             data.get("humidity", ""),     # Будет записано в столбец 'air_humidity'
-            "",  # Пустое значение для 'water_temperature'
+            data.get("water_temperature", ""),
             data.get("light_level", "")   # Пустое значение для 'light_level'
         ]
 
         current_date = datetime.datetime.now().strftime("%Y-%m-%d")
         csv_filename = f'box_data/{current_date}.csv'
 
-        file_exists = os.path.isfile(csv_filename)
-
-        with open(csv_filename, 'a', newline='') as csvfile:
-            writer = csv.writer(csvfile)
-            if not file_exists:
-                writer.writerow(CSV_HEADERS)
-            writer.writerow(row)
+        _append_sensor_row(csv_filename, CSV_HEADERS, row)
 
         print(f"Записаны данные в {csv_filename}: {row}")
 
@@ -232,11 +495,209 @@ def receive_sensor_data():
 
 
 
+@app.route('/photos', methods=['POST'])
+@require_photo_api_key
+def upload_photo():
+    photo = request.files.get("photo")
+    if photo is None:
+        return jsonify({"error": "Missing multipart field 'photo'"}), 400
+    if not photo.filename:
+        return jsonify({"error": "Photo filename is empty"}), 400
+
+    header = photo.stream.read(16)
+    photo.stream.seek(0)
+    extension = _detect_photo_extension(header)
+    if extension is None:
+        return jsonify({
+            "error": "Unsupported image format",
+            "allowed_formats": ["jpeg", "png", "webp"],
+        }), 415
+
+    device_id = secure_filename(request.form.get("device_id", "raspberry-pi"))
+    if not device_id:
+        device_id = "raspberry-pi"
+    device_id = device_id[:64]
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    stored_name = (
+        f"{device_id}_{now.strftime('%Y%m%dT%H%M%S_%fZ')}_"
+        f"{uuid.uuid4().hex[:12]}{extension}"
+    )
+    os.makedirs(PHOTO_UPLOAD_DIR, mode=0o750, exist_ok=True)
+    final_path = os.path.join(PHOTO_UPLOAD_DIR, stored_name)
+
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            prefix=".upload-",
+            dir=PHOTO_UPLOAD_DIR,
+            delete=False,
+        ) as temporary_file:
+            temporary_path = temporary_file.name
+            photo.save(temporary_file)
+        os.replace(temporary_path, final_path)
+    except OSError:
+        if temporary_path:
+            try:
+                os.unlink(temporary_path)
+            except OSError:
+                pass
+        app.logger.exception("Could not save uploaded photo")
+        return jsonify({"error": "Could not save photo"}), 500
+
+    size_bytes = os.path.getsize(final_path)
+    app.logger.info(
+        "Photo saved: device_id=%s filename=%s size=%s",
+        device_id,
+        stored_name,
+        size_bytes,
+    )
+    return jsonify({
+        "ok": True,
+        "photo": {
+            "id": os.path.splitext(stored_name)[0],
+            "filename": stored_name,
+            "device_id": device_id,
+            "size_bytes": size_bytes,
+            "uploaded_at": now.isoformat(),
+        },
+    }), 201
+
+
+def _stored_photos():
+    if not os.path.isdir(PHOTO_UPLOAD_DIR):
+        return []
+
+    photos = []
+    for filename in os.listdir(PHOTO_UPLOAD_DIR):
+        if not filename.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            continue
+        path = os.path.join(PHOTO_UPLOAD_DIR, filename)
+        if not os.path.isfile(path):
+            continue
+
+        stat = os.stat(path)
+        uploaded_at = datetime.datetime.fromtimestamp(
+            stat.st_mtime,
+            tz=LOCAL_TIMEZONE,
+        )
+        photos.append({
+            "filename": filename,
+            "size_bytes": stat.st_size,
+            "uploaded_at": uploaded_at,
+        })
+    return photos
+
+
+@app.route('/photos/list', methods=['GET'])
+@require_photo_gallery_access
+def list_photos():
+    requested_date = request.args.get("date", "").strip()
+    if requested_date:
+        try:
+            datetime.date.fromisoformat(requested_date)
+        except ValueError:
+            return jsonify({"error": "Date must be in YYYY-MM-DD format"}), 400
+
+    photos = _stored_photos()
+    available_dates = sorted(
+        {item["uploaded_at"].date().isoformat() for item in photos},
+        reverse=True,
+    )
+
+    if not requested_date:
+        requested_date = (
+            available_dates[0]
+            if available_dates
+            else datetime.datetime.now(LOCAL_TIMEZONE).date().isoformat()
+        )
+
+    selected = [
+        {
+            "filename": item["filename"],
+            "size_bytes": item["size_bytes"],
+            "uploaded_at": item["uploaded_at"].isoformat(),
+            "url": url_for("get_photo", filename=item["filename"]),
+            "detail_url": url_for("photo_detail", filename=item["filename"]),
+        }
+        for item in photos
+        if item["uploaded_at"].date().isoformat() == requested_date
+    ]
+    selected.sort(key=lambda item: item["uploaded_at"], reverse=True)
+
+    return jsonify({
+        "date": requested_date,
+        "available_dates": available_dates,
+        "photos": selected,
+    })
+
+
+@app.route('/photos/file/<path:filename>', methods=['GET'])
+@require_photo_gallery_access
+def get_photo(filename):
+    return send_from_directory(PHOTO_UPLOAD_DIR, filename, conditional=True)
+
+
+@app.route('/top-secret/photo/<path:filename>', methods=['GET'])
+@require_photo_gallery_access
+def photo_detail(filename):
+    return render_template(
+        "photo_detail.html",
+        filename=filename,
+        photo_url=url_for("get_photo", filename=filename),
+        download_url=url_for("download_photo", filename=filename),
+        gallery_url=url_for("photo_gallery"),
+    )
+
+
+@app.route('/photos/download/<path:filename>', methods=['GET'])
+@require_photo_gallery_access
+def download_photo(filename):
+    return send_from_directory(
+        PHOTO_UPLOAD_DIR,
+        filename,
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+@app.route('/top-secret/login', methods=['POST'])
+def photo_gallery_login():
+    data = request.get_json(silent=True)
+    expected_password = os.getenv("PHOTO_GALLERY_PASSWORD", "")
+    if not expected_password:
+        return jsonify({"error": "Gallery login is not configured"}), 503
+    if not isinstance(data, dict) or not isinstance(data.get("password"), str):
+        return jsonify({"error": "Password must be a string"}), 400
+    supplied_password = data["password"]
+    if not hmac.compare_digest(supplied_password.encode(), expected_password.encode()):
+        return jsonify({"error": "Неверный пароль"}), 401
+
+    session.clear()
+    session["photo_gallery_authenticated"] = True
+    session.permanent = False
+    return jsonify({"ok": True})
+
+
+@app.route('/top-secret/logout', methods=['POST'])
+def photo_gallery_logout():
+    session.clear()
+    return jsonify({"ok": True})
+
+
+@app.route('/top-secret', methods=['GET'])
+def photo_gallery():
+    return render_template('top_secret_gallery.html')
+
+
 @app.route('/sensor/data_experiment', methods=['POST'])
 def receive_sensor_data_experiment():
     try:
-        data = request.json
-        print(f"Получены данные (эксперимент): {data}")
+        try:
+            data = validate_readings(request.get_json(silent=True))
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
         if not data or "device_id" not in data:
             return jsonify({"error": "Invalid request format or missing device_id"}), 400
 
@@ -258,13 +719,7 @@ def receive_sensor_data_experiment():
         current_date = datetime.datetime.now().strftime("%Y-%m-%d")
         csv_filename = f'experiment/{current_date}.csv'
 
-        file_exists = os.path.isfile(csv_filename)
-
-        with open(csv_filename, 'a', newline='') as csvfile:
-            writer = csv.writer(csvfile)
-            if not file_exists:
-                writer.writerow(CSV_HEADERS_EXPERIMENT)
-            writer.writerow(row)
+        _append_sensor_row(csv_filename, CSV_HEADERS_EXPERIMENT, row)
 
         print(f"Записаны данные в {csv_filename}: {row}")
 
@@ -369,6 +824,10 @@ def get_firmware_status():
     print("Succesfull")
     return jsonify({"message": True}), 200
 
+@app.route('/')
+def dashboard_home():
+    return render_template('new_dashboard(stream).html')
+
 @app.route('/dashboard')
 def dashboard():
     return render_template('dashboard.html')
@@ -378,25 +837,106 @@ def new_dashboard():
     return render_template('new_dashboard(stream).html')
 
 
+def _sim_noise(seed, noise):
+    """Deterministic jitter: same second always produces the same offset."""
+    rng = random.Random(seed)
+    return rng.uniform(-noise, noise)
+
+def _generate_simulated_data():
+    """Generate realistic growbox sensor data for demo purposes.
+
+    Base values drift on multi-hour sine periods.  Noise is seeded by
+    the rounded timestamp so the same 30-s slot always returns the same
+    value — no flicker between 5-s polling cycles.
+    """
+    now = datetime.datetime.now()
+    t = now.timestamp()
+    t_slot = int(t // 5) * 5  # quantise to 5-s slots for card values
+
+    def _stable(base, noise, key_salt=0):
+        return round(base + _sim_noise(t_slot + key_salt, noise), 2)
+
+    # --- base levels (drift over hours, virtually constant within 5 min) ---
+    temp_base   = 25.5 + 0.8 * math.sin(t / 7200)
+    hum_base    = 58.0 + 3.0 * math.sin(t / 9000 + 1)
+    co2_base    = 480  + 30  * math.sin(t / 10800 + 2)
+    ec_base     = 1.25 + 0.1 * math.sin(t / 14400 + 3)
+    tds_base    = 520  + 10  * math.sin(t / 14400 + 3)
+    turb_base   = 22   + 3   * math.sin(t / 18000 + 4)
+    ph_base     = 6.2  + 0.1 * math.sin(t / 21600)
+    light_base  = 3200 + 800 * math.sin(t / 43200 + 5)
+    wtemp_base  = 22.5 + 0.4 * math.sin(t / 10800 + 6)
+
+    # --- time-series: 30 min window, thin by timestamp interval ---
+    SIM_THIN_SEC = 90
+    SIM_RECENT_SEC = 30
+    SIM_STEP = 6
+    SIM_RAW = 300
+    points = []
+    last_kept = None
+    for i in range(SIM_RAW):
+        pt_time = now - datetime.timedelta(seconds=(SIM_RAW - 1 - i) * SIM_STEP)
+        secs_ago = (now - pt_time).total_seconds()
+        if secs_ago <= SIM_RECENT_SEC:
+            keep = True
+        elif last_kept is None or (pt_time - last_kept).total_seconds() >= SIM_THIN_SEC:
+            keep = True
+        else:
+            keep = False
+        if keep:
+            slot = int(pt_time.timestamp() // SIM_STEP) * SIM_STEP
+            points.append({
+                "timestamp":       pt_time.isoformat(),
+                "air_temperature": round(temp_base + _sim_noise(slot + 1, 0.08), 2),
+                "air_humidity":    round(hum_base  + _sim_noise(slot + 2, 0.15), 2),
+                "co2":             round(co2_base  + _sim_noise(slot + 3, 2),    1),
+                "ec":              round(ec_base   + _sim_noise(slot + 4, 0.01), 3),
+                "tds":             round(tds_base  + _sim_noise(slot + 5, 0.5),  1),
+                "turbidity":       round(turb_base + _sim_noise(slot + 6, 0.3),  1),
+            })
+            last_kept = pt_time
+
+    last = points[-1]
+    today_str = now.strftime("%Y-%m-%d")
+
+    weather = get_cached_weather()
+
+    return jsonify({
+        "soil1": _stable(72, 0.4, 10), "soil2": _stable(68, 0.4, 11),
+        "soil3": _stable(75, 0.4, 12), "soil4": _stable(70, 0.4, 13),
+        "soil5": _stable(65, 0.4, 14),
+        "ph_level":          _stable(ph_base, 0.01, 20),
+        "ec":                last["ec"],
+        "tds":               last["tds"],
+        "turbidity":         last["turbidity"],
+        "co2":               last["co2"],
+        "air_temperature":   last["air_temperature"],
+        "air_humidity":      last["air_humidity"],
+        "light_level":       _stable(light_base, 3, 30),
+        "water_temperature": _stable(wtemp_base, 0.05, 40),
+
+        "humidity_data":    [{"timestamp": p["timestamp"], "air_humidity": p["air_humidity"]} for p in points],
+        "temperature_data": [{"timestamp": p["timestamp"], "air_temperature": p["air_temperature"]} for p in points],
+        "co2_data":         [{"timestamp": p["timestamp"], "co2": p["co2"]} for p in points],
+        "ec_data":          [{"timestamp": p["timestamp"], "ec": p["ec"]} for p in points],
+        "tds_data":         [{"timestamp": p["timestamp"], "tds": p["tds"]} for p in points],
+        "turbidity_data":   [{"timestamp": p["timestamp"], "turbidity": p["turbidity"]} for p in points],
+
+        "weather_temp":                weather.get("temperature_2m"),
+        "temperature_data_prediction": None,
+        "humidity_data_prediction":    None,
+        "history_data":                [today_str]
+    })
+
 @app.route('/data')
+@require_jwt
 def get_data():
+    if request.args.get('simulate') == '1':
+        return _generate_simulated_data()
+
     data_folder = 'box_data'
 
-    # 1. Получаем погоду (этот блок оставляем как был)
-    current = {}
-    try:
-        response_weather = requests.get(url, timeout=10)
-        # response_weather.raise_for_status() # Можно раскомментировать, если нужно
-        if response_weather.status_code == 200:
-            data_weather = response_weather.json()
-            current = data_weather.get("current", {})
-            # Логи (можно оставить или убрать)
-            # print("Температура:", current.get("temperature_2m"))
-        else:
-            print("Ошибка API погоды:", response_weather.status_code)
-
-    except requests.exceptions.RequestException as e:
-        print(f"ОШИБКА: Не удалось получить данные о погоде. Причина: {e}")
+    current = get_cached_weather()
 
     current_date = datetime.datetime.now().strftime("%Y-%m-%d")
     csv_filename = f'{data_folder}/{current_date}.csv'
@@ -413,10 +953,10 @@ def get_data():
 
     # Инициализируем last_row нулями на случай отсутствия файла
     last_row = {
-        "soil1": 0, "soil2": 0, "soil3": 0, "soil4": 0, "soil5": 0,
-        "ph_level": 0, "ec": 0, "tds": 0, "turbidity": 0, "co2": 0,
-        "air_temperature": 0, "air_humidity": 0, "light_level": 0,
-        "water_temperature": 0,
+        "soil1": None, "soil2": None, "soil3": None, "soil4": None, "soil5": None,
+        "ph_level": None, "ec": None, "tds": None, "turbidity": None, "co2": None,
+        "air_temperature": None, "air_humidity": None, "light_level": None,
+        "water_temperature": None,
         "timestamp": datetime.datetime.now().isoformat()
     }
 
@@ -428,38 +968,56 @@ def get_data():
         try:
             with open(csv_filename, 'r') as csvfile:
                 reader = csv.DictReader(csvfile)
-                last_rows = deque(reader, maxlen=10)
+                last_rows = deque(reader, maxlen=300)
 
             if last_rows:
-                # Если в файле есть строки, заполняем массивы
+                all_rows = list(last_rows)
+                last_row = all_rows[-1]
+
+                THIN_INTERVAL = 90
+                RECENT_SEC = 30
+                now_dt = datetime.datetime.now()
+
+                display_rows = []
+                last_kept_ts = None
+                for row in all_rows:
+                    try:
+                        ts = datetime.datetime.fromisoformat(row["timestamp"])
+                    except (ValueError, KeyError):
+                        continue
+                    secs_ago = (now_dt - ts).total_seconds()
+                    if secs_ago <= RECENT_SEC:
+                        display_rows.append(row)
+                    elif last_kept_ts is None or (ts - last_kept_ts).total_seconds() >= THIN_INTERVAL:
+                        display_rows.append(row)
+                        last_kept_ts = ts
+
                 humidity_data = [
                     {"timestamp": row["timestamp"],
-                     "air_humidity": float(row["air_humidity"]) if row["air_humidity"] else 0}
-                    for row in last_rows
+                     "air_humidity": finite_number(row.get("air_humidity"))}
+                    for row in display_rows
                 ]
                 temperature_data = [
                     {"timestamp": row["timestamp"],
-                     "air_temperature": float(row["air_temperature"]) if row["air_temperature"] else 0}
-                    for row in last_rows
+                     "air_temperature": finite_number(row.get("air_temperature"))}
+                    for row in display_rows
                 ]
                 co2_data = [
-                    {"timestamp": row["timestamp"], "co2": float(row["co2"]) if row["co2"] else 0}
-                    for row in last_rows
+                    {"timestamp": row["timestamp"], "co2": finite_number(row.get("co2"))}
+                    for row in display_rows
                 ]
                 turbidity_data = [
-                    {"timestamp": row["timestamp"], "turbidity": float(row["turbidity"]) if row["turbidity"] else 0}
-                    for row in last_rows
+                    {"timestamp": row["timestamp"], "turbidity": finite_number(row.get("turbidity"))}
+                    for row in display_rows
                 ]
-                ec_data = [
-                    {"timestamp": row["timestamp"], "ec": float(row["ec"]) if row["ec"] else 0}
-                    for row in last_rows
-                ]
-                tds_data = [
-                    {"timestamp": row["timestamp"], "tds": float(row["tds"]) if row["tds"] else 0}
-                    for row in last_rows
-                ]
-
-                last_row = last_rows[-1]
+                ec_data = []
+                tds_data = []
+                for row in display_rows:
+                    ts = row["timestamp"]
+                    ec_v = finite_number(row.get("ec"))
+                    tds_v = finite_number(row.get("tds"))
+                    ec_data.append({"timestamp": ts, "ec": ec_v})
+                    tds_data.append({"timestamp": ts, "tds": tds_v})
 
                 # Обновляем время последнего замера для корректной стыковки прогноза
                 last_timestamp = last_row["timestamp"]
@@ -472,70 +1030,44 @@ def get_data():
             # При ошибке last_row останется дефолтным (нулевым)
 
     # --- Обработка прогнозов (Forecast) ---
-    # Прогнозы должны обрабатываться даже если основного файла нет
+    FORECAST_STEP_SEC = 6
+    FORECAST_RAW_PTS  = 50
+    FORECAST_THIN     = 3
 
-    # Прогноз Температуры
-    forecast_filename_temp = 'forecast_temperature.csv'
-    forecast_data_temp = []
-    if os.path.isfile(forecast_filename_temp):
-        try:
-            with open(forecast_filename_temp, 'r', newline='') as csvfile:
-                reader = csv.DictReader(csvfile)
-                start_collect = False
-                for row in reader:
-                    ts_str = row.get("timestamp", "").strip()
-                    if not ts_str: continue
-                    try:
-                        forecast_ts = datetime.datetime.fromisoformat(ts_str)
-                    except ValueError:
-                        continue
+    def _sliding_forecast(first_ts, values, last_real_dt, last_real_val,
+                          step_sec, raw_count, thin, key_name):
+        if not values or first_ts is None or last_real_val is None:
+            return []
+        now = datetime.datetime.now(first_ts.tzinfo)
+        cutoff = max(last_real_dt, now)
+        offset = max(0, math.floor((cutoff - first_ts).total_seconds() / step_sec) + 1)
+        if offset >= len(values):
+            return []
+        return [
+            {"timestamp": (first_ts + datetime.timedelta(seconds=step_sec * idx)).isoformat(),
+             key_name: round(values[idx], 2)}
+            for idx in range(offset, min(offset + raw_count, len(values)), thin)
+        ]
 
-                    if not start_collect:
-                        # Если данных нет, берем ближайший прогноз к "сейчас", иначе к последней записи
-                        delta = abs((forecast_ts - last_ts_dt).total_seconds())
-                        if delta <= 600:  # Расширил окно до 10 минут
-                            start_collect = True
+    temp_first_ts, temp_values = get_cached_forecast(
+        'temperature', 'forecast_temperature.csv', 'air_temperature')
+    hum_first_ts, hum_values = get_cached_forecast(
+        'humidity', 'forecast_humidity.csv', 'air_humidity')
 
-                    if start_collect:
-                        temp = row.get("forecast_temperature", row.get("air_temperature", "0"))
-                        forecast_data_temp.append({
-                            "timestamp": ts_str,
-                            "forecast_temperature": float(temp) if temp else 0
-                        })
-                        if len(forecast_data_temp) >= 10: break
-        except Exception as e:
-            print(f"Ошибка forecast temp: {e}")
+    last_temp_val = None
+    last_hum_val  = None
+    try:
+        last_temp_val = finite_number(last_row.get("air_temperature"))
+        last_hum_val = finite_number(last_row.get("air_humidity"))
+    except (ValueError, TypeError):
+        pass
 
-    # Прогноз Влажности
-    forecast_filename_hum = 'forecast_humidity.csv'
-    forecast_data_hum = []
-    if os.path.isfile(forecast_filename_hum):
-        try:
-            with open(forecast_filename_hum, 'r', newline='') as csvfile:
-                reader = csv.DictReader(csvfile)
-                start_collect = False
-                for row in reader:
-                    ts_str = row.get("timestamp", "").strip()
-                    if not ts_str: continue
-                    try:
-                        forecast_ts = datetime.datetime.fromisoformat(ts_str)
-                    except ValueError:
-                        continue
-
-                    if not start_collect:
-                        delta = abs((forecast_ts - last_ts_dt).total_seconds())
-                        if delta <= 600:
-                            start_collect = True
-
-                    if start_collect:
-                        temp = row.get("forecast_humidity", row.get("air_humidity", "0"))
-                        forecast_data_hum.append({
-                            "timestamp": ts_str,
-                            "forecast_humidity": float(temp) if temp else 0
-                        })
-                        if len(forecast_data_hum) >= 10: break
-        except Exception as e:
-            print(f"Ошибка forecast humidity: {e}")
+    forecast_data_temp = _sliding_forecast(
+        temp_first_ts, temp_values, last_ts_dt, last_temp_val,
+        FORECAST_STEP_SEC, FORECAST_RAW_PTS, FORECAST_THIN, 'forecast_temperature')
+    forecast_data_hum  = _sliding_forecast(
+        hum_first_ts, hum_values, last_ts_dt, last_hum_val,
+        FORECAST_STEP_SEC, FORECAST_RAW_PTS, FORECAST_THIN, 'forecast_humidity')
 
     # Получение списка доступных дат
     available_dates = []
@@ -552,10 +1084,11 @@ def get_data():
         available_dates = available_dates[:10]
 
     # Формируем итоговый ответ
-    # Используем .get() или проверку, так как last_row может быть словарем или объектом CSVRow
     def get_val(row, key):
-        val = row.get(key)
-        return float(val) if val else 0
+        return finite_number(row.get(key))
+
+    snap_ts = last_row.get("timestamp") or datetime.datetime.now().isoformat()
+    ec_snap, tds_snap = get_val(last_row, "ec"), get_val(last_row, "tds")
 
     data = {
         "soil1": get_val(last_row, "soil1"),
@@ -564,8 +1097,8 @@ def get_data():
         "soil4": get_val(last_row, "soil4"),
         "soil5": get_val(last_row, "soil5"),
         "ph_level": get_val(last_row, "ph_level"),
-        "ec": get_val(last_row, "ec"),
-        "tds": get_val(last_row, "tds"),
+        "ec": ec_snap,
+        "tds": tds_snap,
         "turbidity": get_val(last_row, "turbidity"),
         "co2": get_val(last_row, "co2"),
         "air_temperature": get_val(last_row, "air_temperature"),
@@ -590,6 +1123,7 @@ def get_data():
 
     return jsonify(data)
 @app.route('/data_by_date')
+@require_jwt
 def data_by_date():
     # Получаем параметр date в формате YYYY-MM-DD
     date_str = request.args.get('date')
@@ -607,14 +1141,7 @@ def data_by_date():
     if not os.path.isfile(csv_filename):
         return jsonify({"error": f"Нет данных за дату {date_str}"}), 404
 
-    # Попытаемся получить текущую погоду (по аналогии с /data)
-    # weather_url = 'ВАШ_URL_ПОГОДЫ'  # замените на реальный URL
-    # response_weather = requests.get(weather_url)
-    # if response_weather.status_code == 200:
-    #     weather_json = response_weather.json()
-    #     current_weather = weather_json.get("current_weather", {})
-    # else:
-    current_weather = {}
+    current_weather = get_cached_weather()
 
     # Читаем все строки CSV-файла, чтобы посчитать средние значения и выполнить сэмплинг
     with open(csv_filename, 'r', newline='') as csvfile:
@@ -624,26 +1151,18 @@ def data_by_date():
     if not all_rows:
         return jsonify({"error": "Файл пустой или некорректный формат"}), 404
 
-    # Функция безопасного преобразования в float
     def safe_float(val):
-        try:
-            return float(val)
-        except (ValueError, TypeError):
-            return 0.0
+        return finite_number(val)
 
-    # Считаем средние для soil1...soil5, ph_level, air_temperature, air_humidity, light_level
     fields_to_average = [
         "soil1", "soil2", "soil3", "soil4", "soil5",
         "ph_level", "air_temperature", "air_humidity", "light_level"
     ]
-    sums = {field: 0.0 for field in fields_to_average}
-    count = len(all_rows)
-
-    for row in all_rows:
-        for field in fields_to_average:
-            sums[field] += safe_float(row.get(field, 0))
-
-    averages = {field: (sums[field] / count) for field in fields_to_average}
+    averages = {}
+    for field in fields_to_average:
+        readings = [finite_number(row.get(field)) for row in all_rows]
+        readings = [value for value in readings if value is not None]
+        averages[field] = sum(readings) / len(readings) if readings else None
 
     # Вместо последних 10 строк: делаем выборку из 10 строк с равным шагом
     N = len(all_rows)
@@ -659,7 +1178,7 @@ def data_by_date():
     humidity_data = [
         {
             "timestamp": row["timestamp"],
-            "air_humidity": safe_float(row.get("air_humidity", 0))
+            "air_humidity": safe_float(row.get("air_humidity"))
         }
         for row in sampled_rows
     ]
@@ -667,7 +1186,7 @@ def data_by_date():
     temperature_data = [
         {
             "timestamp": row["timestamp"],
-            "air_temperature": safe_float(row.get("air_temperature", 0))
+            "air_temperature": safe_float(row.get("air_temperature"))
         }
         for row in sampled_rows
     ]
@@ -675,7 +1194,7 @@ def data_by_date():
     co2_data = [
         {
             "timestamp": row["timestamp"],
-            "co2": safe_float(row.get("co2", 0))
+            "co2": safe_float(row.get("co2"))
         }
         for row in sampled_rows
     ]
@@ -683,26 +1202,19 @@ def data_by_date():
     turbidity_data = [
         {
             "timestamp": row["timestamp"],
-            "turbidity": safe_float(row.get("turbidity", 0))
+            "turbidity": safe_float(row.get("turbidity"))
         }
         for row in sampled_rows
     ]
 
-    ec_data = [
-        {
-            "timestamp": row["timestamp"],
-            "ec": safe_float(row.get("ec", 0))
-        }
-        for row in sampled_rows
-    ]
-
-    tds_data = [
-        {
-            "timestamp": row["timestamp"],
-            "tds": safe_float(row.get("tds", 0))
-        }
-        for row in sampled_rows
-    ]
+    ec_data = []
+    tds_data = []
+    for row in sampled_rows:
+        ts = row["timestamp"]
+        ec_v = finite_number(row.get("ec"))
+        tds_v = finite_number(row.get("tds"))
+        ec_data.append({"timestamp": ts, "ec": ec_v})
+        tds_data.append({"timestamp": ts, "tds": tds_v})
 
     # Последняя строка для окончательных значений co2, turbidity, ec и tds
     last_row = all_rows[-1]
@@ -730,9 +1242,11 @@ def data_by_date():
     else:
         available_dates = []
 
-    # Формируем итоговый JSON-ответ
+    hist_snap_ts = last_row.get("timestamp") or f"{date_str}T23:55:00"
+    ec_hist = finite_number(last_row.get("ec"))
+    tds_hist = finite_number(last_row.get("tds"))
+
     result = {
-        # Средние значения для указанных полей
         "soil1": averages["soil1"],
         "soil2": averages["soil2"],
         "soil3": averages["soil3"],
@@ -743,11 +1257,10 @@ def data_by_date():
         "air_humidity": averages["air_humidity"],
         "light_level": averages["light_level"],
 
-        # Последние значения для остальных полей (берём из последней строки)
         "co2": safe_float(last_row.get("co2", 0)),
         "turbidity": safe_float(last_row.get("turbidity", 0)),
-        "ec": safe_float(last_row.get("ec", 0)),
-        "tds": safe_float(last_row.get("tds", 0)),
+        "ec": ec_hist,
+        "tds": tds_hist,
 
         # Time-series данные (сэмплированные 10 точек)
         "humidity_data": humidity_data,
@@ -757,8 +1270,7 @@ def data_by_date():
         "ec_data": ec_data,
         "tds_data": tds_data,
 
-        # Текущая температура (если API вернуло)
-        "weather_temp": current_weather.get("temperature"),
+        "weather_temp": current_weather.get("temperature_2m"),
 
         # Прогнозные данные заменяем на None (null в JSON)
         "temperature_data_prediction": None,
@@ -771,25 +1283,12 @@ def data_by_date():
     return jsonify(result), 200
 @app.route('/monitor')
 def monitor():
-    current_date = datetime.datetime.now().strftime("%Y-%m-%d")
-    csv_filename = f'{data_folder}/{current_date}.csv'
-
-    if not os.path.isfile(csv_filename):
-        return "No data available", 404
-
-    last_row = None
-    with open(csv_filename, 'r') as csvfile:
-        reader = csv.DictReader(csvfile)
-        for row in reader:
-            last_row = row
-
-    if last_row is None:
-        return "No data available", 404
-
-    return render_template('monitor.html', data=last_row)
+    # The page shell contains no measurements; authenticated JS fetches them.
+    return render_template('monitor.html', data={})
 
 
 @app.route('/monitor-data')
+@require_jwt
 def monitor_data():
     current_date = datetime.datetime.now().strftime("%Y-%m-%d")
     csv_filename = f'{data_folder}/{current_date}.csv'
@@ -881,12 +1380,34 @@ def view_experiment_data():
         selected_file_name=selected_file_name,
         selected_file_data=selected_file_data
     )
+def _normalize_chat_history(raw_history):
+    """Оставляем только пары role/content (строки) для Gemini."""
+    if not isinstance(raw_history, list):
+        return []
+    out = []
+    for item in raw_history[-10:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = item.get("content")
+        if role not in ("user", "assistant"):
+            continue
+        if content is None:
+            continue
+        out.append({"role": str(role), "content": str(content)})
+    return out
+
+
 @app.route('/chat', methods=['POST'])
+@require_jwt
 def chat():
     try:
-        data = request.json
-        user_input = data.get("message", "")
-        history = data.get("history", [])
+        data = request.get_json(silent=True) or {}
+        user_input = data.get("message") or ""
+        if not isinstance(user_input, str):
+            user_input = str(user_input)
+        user_input = user_input.strip()
+        history = _normalize_chat_history(data.get("history"))
         date_context = data.get("date_context")
         # --- Получаем timestamp от клиента ---
         last_context_timestamp = data.get("last_context_timestamp")
@@ -911,16 +1432,22 @@ def chat():
             data_context_block += f"{data_header}\n"
             data_context_block += f"timestamp: {real_timestamp}\n\n"
 
-            # Добавляем данные в формате "ключ: значение" для легкого парсинга моделью
-            data_context_block += f"air_temperature: {current_data['air_temperature']:.1f}\n"
-            data_context_block += f"air_humidity: {current_data['air_humidity']:.1f}\n"
-            data_context_block += f"co2: {current_data['co2']:.0f}\n"
-            data_context_block += f"light_level: {current_data['light_level']:.0f}\n"
-            data_context_block += f"soil_moisture: {current_data['soil1']:.0f}, {current_data['soil2']:.0f}, {current_data['soil3']:.0f}, {current_data['soil4']:.0f}, {current_data['soil5']:.0f}\n"
-            data_context_block += f"ph_level: {current_data['ph_level']:.2f}\n"
-            data_context_block += f"ec: {current_data['ec']:.2f}\n"
-            data_context_block += f"tds: {current_data['tds']:.0f}\n"
-            data_context_block += f"turbidity: {current_data['turbidity']:.0f}\n"
+            def _sf(key, fmt=".1f"):
+                try:
+                    return f"{float(current_data.get(key)):{fmt}}"
+                except (ValueError, TypeError):
+                    return "N/A"
+
+            data_context_block += f"air_temperature: {_sf('air_temperature')}\n"
+            data_context_block += f"air_humidity: {_sf('air_humidity')}\n"
+            data_context_block += f"co2: {_sf('co2', '.0f')}\n"
+            data_context_block += f"light_level: {_sf('light_level', '.0f')}\n"
+            data_context_block += f"soil_moisture: {_sf('soil1','.0f')}, {_sf('soil2','.0f')}, {_sf('soil3','.0f')}, {_sf('soil4','.0f')}, {_sf('soil5','.0f')}\n"
+            data_context_block += f"ph_level: {_sf('ph_level', '.2f')}\n"
+            data_context_block += f"ec: {_sf('ec', '.2f')}\n"
+            data_context_block += f"tds: {_sf('tds', '.0f')}\n"
+            data_context_block += f"turbidity: {_sf('turbidity', '.0f')}\n"
+            data_context_block += f"water_temperature: {_sf('water_temperature', '.0f')}\n"
 
         else:
             date_info = f"за {requested_date}" if requested_date else "на текущий момент"
@@ -943,11 +1470,13 @@ def chat():
                 # Контекст тот же.
                 greeting_instruction = "Просто отвечай на вопрос пользователя без лишних вступлений. Не используй фразу 'Анализирую...'."
 
-        # 4. Собираем финальный промпт
-        final_system_prompt = SYSTEM_PROMPT_BASE.format(GREETING_INSTRUCTION=greeting_instruction)
+        # 4. Собираем финальный промпт (replace — безопаснее .format при лишних { } в файле промпта)
+        final_system_prompt = SYSTEM_PROMPT_BASE.replace(
+            "{GREETING_INSTRUCTION}", greeting_instruction
+        )
         final_system_prompt += data_context_block  # Добавляем блок данных после правил
 
-        # 5. Подготавливаем историю
+        # 5. Подготавливаем историю (нормализована в _normalize_chat_history)
         messages_to_send = [
             {"role": "system", "content": final_system_prompt}
         ]
@@ -957,14 +1486,22 @@ def chat():
         response_text = completeChat(prompt=user_input, history=messages_to_send)
 
         # --- ВОЗВРАЩАЕМ ОТВЕТ И НОВЫЙ TIMESTAMP КЛИЕНТУ ---
-        return jsonify({
-            "reply": response_text,
-            "new_context_timestamp": new_timestamp_for_client
-        })
+        return _chat_json_response(
+            {
+                "reply": response_text if isinstance(response_text, str) else str(response_text),
+                "new_context_timestamp": new_timestamp_for_client,
+            },
+            status_code=200,
+        )
 
-    except Exception as e:
-        print(f"Chat error: {e}")
-        return jsonify({"error": "Failed to get reply"}), 500
+    except ChatServiceError as exc:
+        return _chat_json_response({"reply": None, "error": str(exc)}, status_code=exc.status_code)
+    except Exception:
+        app.logger.error("Could not process chat request")
+        return _chat_json_response(
+            {"reply": None, "error": "Не удалось обработать сообщение. Попробуйте ещё раз."},
+            status_code=500,
+        )
 
 def get_latest_growbox_data():
     """
@@ -1012,11 +1549,41 @@ def get_latest_growbox_data():
         print(f"Ошибка при чтении данных из CSV: {e}")
         return None
 
+# --------------- Background forecast scheduler ---------------
+FORECAST_INTERVAL_SEC = 30 * 60  # 30 minutes
+
+def _forecast_worker():
+    """Run forecast_script.py periodically in a background thread."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'forecast_script.py')
+    while True:
+        try:
+            print(f"[Forecast] Запуск {datetime.datetime.now().isoformat()}")
+            result = subprocess.run(
+                [sys.executable, script],
+                capture_output=True, text=True, timeout=300,
+                cwd=os.path.dirname(os.path.abspath(__file__))
+            )
+            if result.returncode == 0:
+                print(f"[Forecast] OK: {result.stdout[-200:]}" if result.stdout else "[Forecast] OK")
+            else:
+                print(f"[Forecast] Ошибка (код {result.returncode}): {result.stderr[-300:]}")
+        except subprocess.TimeoutExpired:
+            print("[Forecast] Таймаут (>5 мин), пропуск")
+        except Exception as e:
+            print(f"[Forecast] Исключение: {e}")
+        _time.sleep(FORECAST_INTERVAL_SEC)
+
+if os.environ.get('ENABLE_FORECAST_WORKER') == '1':
+    _forecast_thread = threading.Thread(target=_forecast_worker, daemon=True)
+    _forecast_thread.start()
+
+
 if __name__ == '__main__':
     is_debug_mode = os.environ.get("FLASK_ENV") == "development"
     if is_debug_mode:
         print("--- Запуск Flask в режиме ОТЛАДКИ (DEBUG) ---")
         app.run(host='0.0.0.0', port=5000, debug=True)
     else:
-        app.run(host='0.0.0.0', port=5000, debug=True)
-        print("--- Скрипт готов для запуска через WSGI-сервер (Gunicorn) ---")
+        # Важно: debug=False — при ошибках отдаётся JSON из errorhandler(500), а не HTML-трассировка
+        print("--- Запуск Flask (production, debug=False) ---")
+        app.run(host='0.0.0.0', port=5000, debug=False)

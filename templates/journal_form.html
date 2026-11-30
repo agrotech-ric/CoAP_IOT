@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="app-base" content="{{ app_base }}">
   <title>Journal Form</title>
  <script src="{{ url_for('static', filename='auth.js') }}"></script>
   <style>
@@ -357,12 +358,20 @@
 </script>
 
 <script>
+const appBase = document.querySelector('meta[name="app-base"]')?.content || '';
+
 async function loadPlantOptions() {
     const select = document.getElementById('plant-list');
     select.innerHTML = ''; // очистим перед загрузкой
 
     try {
-      const res = await fetch('/api/plants');
+      const res = await fetch(appBase + '/api/plants', { headers: { Authorization: `Bearer ${localStorage.getItem('jwtToken') || ''}` } });
+      if (res.status === 401) {
+        localStorage.removeItem('jwtToken');
+        sessionStorage.setItem('authReturnUrl', location.pathname + location.search);
+        location.replace(appBase + '/login');
+        return;
+      }
       if (!res.ok) throw new Error(`Status ${res.status}`);
       const plants = await res.json();
 
@@ -477,7 +486,7 @@ await loadPlantOptions();
     // }
 
     const token = localStorage.getItem('jwtToken');
-    if (!token) return window.location.replace('login.html');
+    if (!token) return window.location.replace(appBase + '/login');
 
 
 
@@ -497,7 +506,7 @@ await loadPlantOptions();
   if (temperature !== '') payload.temperature = Number(temperature);
 
     try {
-      const res = await fetch('/api/plants', {
+      const res = await fetch(appBase + '/api/plants', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -507,10 +516,10 @@ await loadPlantOptions();
       });
 
       if (res.status === 201) {
-        window.location.href = 'history';
+        window.location.href = appBase + '/history/';
       } else if (res.status === 401) {
         localStorage.removeItem('jwtToken');
-        window.location.replace('login.html');
+        window.location.replace(appBase + '/login');
       } else {
         const err = await res.json();
         alert(err.message || 'Ошибка при сохранении записи.');

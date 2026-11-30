@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Monitor</title>
+    <meta name="app-base" content="{{ app_base }}">
+    <script src="{{ url_for('static', filename='auth.js') }}"></script>
     <style>
         body {
             background-color: #121212;
@@ -31,7 +33,7 @@
 
     <script>
         function updateData() {
-            fetch('/monitor-data')
+            fetch((document.querySelector('meta[name="app-base"]')?.content || '') + '/monitor-data', { headers: { Authorization: `Bearer ${localStorage.getItem('jwtToken') || ''}` } })
                 .then(response => response.json())
                 .then(data => {
                     document.querySelector('.data-item:nth-child(2)').innerText = "Timestamp: " + data.timestamp;

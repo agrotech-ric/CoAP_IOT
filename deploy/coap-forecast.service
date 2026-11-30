@@ -1,0 +1,17 @@
+[Unit]
+Description=Generate CoAP sensor forecasts once
+After=network.target
+
+[Service]
+Type=oneshot
+User=iot
+Group=iot
+WorkingDirectory=/home/iot/Desktop/CoAP_IOT
+ExecStart=/home/iot/.virtualenvs/CoAP_IOT/bin/python /home/iot/Desktop/CoAP_IOT/forecast_script.py
+Environment=TF_NUM_INTRAOP_THREADS=2
+Environment=TF_NUM_INTEROP_THREADS=1
+Environment=OMP_NUM_THREADS=2
+TimeoutStartSec=5min
+MemoryMax=3G
+CPUQuota=150%
+UMask=0077

@@ -1,0 +1,3 @@
+DOMPurify 3.5.0
+https://raw.githubusercontent.com/cure53/DOMPurify/3.5.0/dist/purify.min.js
+SHA-256: f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67

@@ -8,8 +8,11 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from collections import deque
 import sqlite3
+import fcntl
+import json
+import tempfile
 import requests
-from dotenv import load_dotenv
+from runtime_config import load_runtime_env
 
 
 # STATE_FILE_TO_RESET = "last_alert_time.txt"
@@ -20,7 +23,7 @@ from dotenv import load_dotenv
 #     except OSError as e:
 #         print(f"Ошибка при удалении файла состояния: {e}")
 
-load_dotenv()
+load_runtime_env()
 
 # --- Конфигурация ---
 SENDER_EMAIL = os.getenv("ALERTER_EMAIL")
@@ -40,69 +43,90 @@ DB_FILE = "telegram_users.db"  # Убедитесь, что имя совпад�
 
 
 # --- Функции ---
-def send_alert_email(subject, body):
-    """Отправляет email-оповещение подписчикам из БД."""
-    if not SENDER_PASSWORD:
-        print("ОШИБКА: Пароль для email не установлен.")
-        return
-
-    # --- Получаем список email'ов из БД ---
+def send_alert_email(subject, body, due=lambda recipient: True):
+    """Return {recipient: delivered}; absence of recipients is not a delivery."""
     try:
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        # Выбираем только непустые email'ы
-        cursor.execute("SELECT email FROM users WHERE email IS NOT NULL AND email != ''")
-        # Делаем список из кортежей вида ('mail@example.com',)
-        recipients = [row[0] for row in cursor.fetchall()]
-        conn.close()
-    except Exception as e:
-        print(f"Критическая ошибка при чтении email'ов из БД: {e}")
-        return
-
-    if not recipients:
-        print("Нет подписчиков на Email-рассылку.")
-        return
-    # ----------------------------------------
-
+        with sqlite3.connect(DB_FILE) as conn:
+            recipients = [row[0] for row in conn.execute(
+                "SELECT email FROM users WHERE email IS NOT NULL AND email != ''")]
+    except sqlite3.Error:
+        print("Email subscriber database unavailable")
+        return {}
+    recipients = [recipient for recipient in recipients if due(recipient)]
+    outcomes = dict.fromkeys(recipients, False)
+    if not recipients or not SENDER_PASSWORD:
+        return outcomes
     try:
         msg = MIMEMultipart()
         msg['From'] = SENDER_EMAIL
-        # Важно: `To` может содержать много адресов, но отправляем мы каждому отдельно
         msg['Subject'] = subject
         msg.attach(MIMEText(body, 'plain', 'utf-8'))
-
-        server = smtplib.SMTP_SSL('smtp.mail.ru', 465)
-        server.login(SENDER_EMAIL, SENDER_PASSWORD)
-        # Отправляем письмо каждому получателю
-        server.sendmail(SENDER_EMAIL, recipients, msg.as_string())
-        server.quit()
-        print(f"Email успешно отправлен {len(recipients)} подписчикам.")
-    except Exception as e:
-        print(f"Ошибка при отправке email: {e}")
+        with smtplib.SMTP_SSL('smtp.mail.ru', 465, timeout=15) as server:
+            server.login(SENDER_EMAIL, SENDER_PASSWORD)
+            refused = server.sendmail(SENDER_EMAIL, recipients, msg.as_string())
+        return {recipient: recipient not in refused for recipient in recipients}
+    except (OSError, smtplib.SMTPException):
+        print("Email delivery failed; retry will remain enabled")
+        return outcomes
 
 
-def send_telegram_alert(body: str):
-    print("Начинаю рассылку в Telegram...")
+def send_telegram_alert(body, due=lambda recipient: True):
+    """Require both an HTTP success and Telegram's explicit ok response."""
     try:
-        conn = sqlite3.connect(DB_FILE)
-        cursor = conn.cursor()
-        cursor.execute("SELECT user_id FROM users WHERE notifications_enabled = 1")
-        user_ids = [row[0] for row in cursor.fetchall()]
-        conn.close()
+        with sqlite3.connect(DB_FILE) as conn:
+            user_ids = [row[0] for row in conn.execute(
+                "SELECT user_id FROM users WHERE notifications_enabled = 1")]
+    except sqlite3.Error:
+        print("Telegram subscriber database unavailable")
+        return {}
+    user_ids = [user_id for user_id in user_ids if due(str(user_id))]
+    outcomes = dict.fromkeys((str(user_id) for user_id in user_ids), False)
+    if not BOT_TOKEN:
+        return outcomes
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    for user_id in user_ids:
+        try:
+            response = requests.post(url, json={'chat_id': user_id, 'text': body}, timeout=10)
+            response.raise_for_status()
+            outcomes[str(user_id)] = response.json().get('ok') is True
+        except (requests.RequestException, ValueError):
+            # Do not log the exception: its URL can contain the bot token.
+            print("Telegram delivery failed; retry will remain enabled")
+    return outcomes
 
-        if not user_ids:
-            print("Нет активных подписчиков в Telegram.")
-            return
 
-        url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-        for user_id in user_ids:
-            payload = {'chat_id': user_id, 'text': body}
-            try:
-                requests.post(url, json=payload, timeout=5)
-            except requests.RequestException:
-                pass
-    except Exception as e:
-        print(f"Ошибка в send_telegram_alert: {e}")
+def _delivery_state():
+    try:
+        with open(LAST_ALERT_STATE_FILE) as source:
+            state = json.load(source)
+        if isinstance(state, dict):
+            return state
+        # Preserve a legacy cooldown during upgrade; new deliveries track each recipient.
+        if isinstance(state, (int, float)):
+            with sqlite3.connect(DB_FILE) as conn:
+                rows = conn.execute("SELECT user_id, notifications_enabled, email FROM users").fetchall()
+            migrated = {}
+            for user_id, enabled, email in rows:
+                if email:
+                    migrated['email:' + email] = state
+                if enabled:
+                    migrated['telegram:' + str(user_id)] = state
+            return migrated
+        return {}
+    except (OSError, ValueError, sqlite3.Error):
+        return {}
+
+
+def _save_delivery_state(state):
+    directory = os.path.dirname(os.path.abspath(LAST_ALERT_STATE_FILE))
+    fd, temporary = tempfile.mkstemp(prefix='.alert-state-', dir=directory)
+    try:
+        with os.fdopen(fd, 'w') as target:
+            json.dump(state, target)
+        os.replace(temporary, LAST_ALERT_STATE_FILE)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 # --- ГЛАВНАЯ ФУНКЦИЯ ПРОВЕРКИ (ИЗМЕНЕНА) ---
@@ -110,29 +134,24 @@ def check_and_alert():
     print("\n--- [DEBUG] Начало новой проверки ---")
 
     try:
-        lock_fd = os.open(CHECK_LOCK_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
+        lock_fd = os.open(CHECK_LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(lock_fd)
+            raise
+    except BlockingIOError:
         print("[DEBUG] Lock-файл уже существует, другая проверка активна. Пропускаю.")
         return
 
     try:
         now = datetime.datetime.now()
 
-        # 1. Проверка кулдауна
-        print("[DEBUG] 1. Проверяю кулдаун...")
-        if os.path.isfile(LAST_ALERT_STATE_FILE):
-            with open(LAST_ALERT_STATE_FILE, 'r') as f:
-                try:
-                    last_alert_timestamp = float(f.read().strip())
-                    seconds_since_last_alert = (
-                                now - datetime.datetime.fromtimestamp(last_alert_timestamp)).total_seconds()
-                    if seconds_since_last_alert < ALERT_COOLDOWN_SECONDS:
-                        print(
-                            f"[DEBUG] Кулдаун активен. Осталось {int(ALERT_COOLDOWN_SECONDS - seconds_since_last_alert)} сек. Выход.")
-                        return
-                except (ValueError, TypeError):
-                    pass
-        print("[DEBUG] Кулдаун неактивен.")
+        delivery_state = _delivery_state()
+
+        def due(channel, recipient):
+            previous = delivery_state.get(channel + ':' + recipient, 0)
+            return not isinstance(previous, (int, float)) or now.timestamp() - previous >= ALERT_COOLDOWN_SECONDS
 
         # 2. Проверка файла данных
         print("[DEBUG] 2. Ищу файл данных...")
@@ -211,15 +230,19 @@ def check_and_alert():
             for key, value in last_row.items():
                 full_body += f"- {key.replace('_', ' ').capitalize()}: {value}\n"
 
-            # 1. Отправляем email
-            send_alert_email(subject, full_body)
+            outcomes = {
+                'email': send_alert_email(subject, full_body, lambda recipient: due('email', recipient)),
+                'telegram': send_telegram_alert(full_body, lambda recipient: due('telegram', recipient)),
+            }
+            changed = False
+            for channel, results in outcomes.items():
+                for recipient, delivered in results.items():
+                    if delivered:
+                        delivery_state[channel + ':' + recipient] = now.timestamp()
+                        changed = True
+            if changed:
+                _save_delivery_state(delivery_state)
 
-            # 2. Отправляем оповещение в Telegram
-            send_telegram_alert(full_body)
-
-            # Обновляем файл состояния кулдауна
-            with open(LAST_ALERT_STATE_FILE, 'w') as f:
-                f.write(str(datetime.datetime.now().timestamp()))
         else:
             print("Alerter: Все показатели в норме.")
 
@@ -229,7 +252,7 @@ def check_and_alert():
 
         os.close(lock_fd)
 
-        os.remove(CHECK_LOCK_FILE)
+        # Keep the inode stable: closing releases flock, including on process death.
 
 
 # --- ГЛАВНЫЙ ЦИКЛ ---

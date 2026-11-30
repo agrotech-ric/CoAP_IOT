@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sensor Dashboard</title>
+    <meta name="app-base" content="{{ app_base }}">
+    <script src="{{ url_for('static', filename='auth.js') }}"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/gaugeJS/dist/gauge.min.js"></script>
     <style>
@@ -94,7 +96,7 @@
         let soilChart;
 
         function updateData() {
-            fetch('/data')
+            fetch((document.querySelector('meta[name="app-base"]')?.content || '') + '/data', { headers: { Authorization: `Bearer ${localStorage.getItem('jwtToken') || ''}` } })
                 .then(response => response.json())
                 .then(data => {
                     // Update Temperature Gauge

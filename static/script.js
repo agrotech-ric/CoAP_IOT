@@ -1,6 +1,6 @@
 Chart.defaults.color = 'white';
 
-const API_URL = '/api';
+const API_URL = (document.querySelector('meta[name="app-base"]')?.content || '') + '/api';
 let data = [];
 
 // Temporary Data
@@ -44,7 +44,13 @@ function formatLocalDate(iso) {
 
 async function fetchData() {
   try {
-    const res = await fetch(`${API_URL}/plants`);
+    const res = await fetch(`${API_URL}/plants`, { headers: { Authorization: `Bearer ${localStorage.getItem('jwtToken') || ''}` } });
+    if (res.status === 401) {
+      localStorage.removeItem('jwtToken');
+      sessionStorage.setItem('authReturnUrl', location.pathname + location.search);
+      location.replace(API_URL.slice(0, -4) + '/login');
+      return;
+    }
     if (!res.ok) throw new Error(`Ошибка ${res.status}`);
     const raw = await res.json();
     console.log('raw response[0]:', raw[0]);  // см. реальные ключи в консоли
@@ -82,18 +88,12 @@ function renderTable(filtered = data) {
   const pageData = filtered.slice(start, start + rowsPerPage);
   pageData.forEach(item => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td>${item.timestamp}</td>
-      <td>${item.date}</td>
-      <td>${item.floor}</td>
-      <td>${item.plant}</td>
-      <td>${item.stage}</td>
-      <td>${item.height}</td>
-      <td>${item.leafColor}</td>
-      <td>${item.humidity}</td>
-      <td>${item.temperature}</td>
-      <td>${item.notes}</td>
-    `;
+    for (const key of ['timestamp', 'date', 'floor', 'plant', 'stage', 'height',
+                       'leafColor', 'humidity', 'temperature', 'notes']) {
+      const cell = document.createElement('td');
+      cell.textContent = item[key] == null ? '' : String(item[key]);
+      tr.appendChild(cell);
+    }
     tbody.appendChild(tr);
   });
 }

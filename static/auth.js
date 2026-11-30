@@ -1,24 +1,27 @@
-// auth.js
+// auth.js — meta[name="app-base"] задаётся в шаблонах (пусто при доступе по :5000)
 
 (function requireAuth() {
+  const base = document.querySelector('meta[name="app-base"]')?.content || '';
+
   const token = localStorage.getItem('jwtToken');
   if (!token) {
-    // нет токена — сразу к логину
-    return window.location.replace('login');
+    sessionStorage.setItem('authReturnUrl', window.location.pathname + window.location.search);
+    return window.location.replace(base + '/login');
   }
 
-  // опционально: проверка expiration (exp в JWT- payload)
   try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    // payload.exp — время в секундах с 1970
-    if (payload.exp && Date.now() / 1000 > payload.exp) {
-      // токен протух
+    const parts = token.split('.');
+    if (parts.length !== 3) throw new Error('Malformed token');
+    const encoded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(encoded + '='.repeat((4 - encoded.length % 4) % 4)));
+    if (typeof payload.exp !== 'number' || Date.now() / 1000 >= payload.exp) {
       localStorage.removeItem('jwtToken');
-      return window.location.replace('login');
+      sessionStorage.setItem('authReturnUrl', window.location.pathname + window.location.search);
+      return window.location.replace(base + '/login');
     }
   } catch (e) {
-    // невалидный токен
     localStorage.removeItem('jwtToken');
-    return window.location.replace('login');
+    sessionStorage.setItem('authReturnUrl', window.location.pathname + window.location.search);
+    return window.location.replace(base + '/login');
   }
 })();
