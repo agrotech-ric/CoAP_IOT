@@ -11,41 +11,69 @@ from collections import deque
 import sqlite3
 import requests
 
+# STATE_FILE_TO_RESET = "last_alert_time.txt"
+# if os.path.exists(STATE_FILE_TO_RESET):
+#     try:
+#         os.remove(STATE_FILE_TO_RESET)
+#         print(f"Файл состояния '{STATE_FILE_TO_RESET}' удален. Кулдаун сброшен.")
+#     except OSError as e:
+#         print(f"Ошибка при удалении файла состояния: {e}")
 
 # --- Конфигурация ---
 SENDER_EMAIL = "agrotech.alert@mail.ru"
 SENDER_PASSWORD = os.environ.get("MAIL_PASSWORD", "***REMOVED***")
-ALERT_RECIPIENTS = ["kudashovian2006@gmail.com", "240930@astanait.edu.kz"]
 TEMP_MIN = 23.0
 TEMP_MAX = 30.0
 HUMIDITY_MIN = 40.0
 HUMIDITY_MAX = 60.0
 CHECK_INTERVAL_SECONDS = 10
 DATA_MAX_AGE_MINUTES = 15
-ALERT_COOLDOWN_SECONDS = 60 * 180
+ALERT_COOLDOWN_SECONDS = 60 * 120
 BOT_TOKEN = "***REMOVED***"
-DB_FILE = "telegram_users.db"
 LAST_ALERT_STATE_FILE = "last_alert_time.txt"
 CHECK_LOCK_FILE = "alert_check.lock"
 
+DB_FILE = "telegram_users.db"  # Убедитесь, что имя совпадает
+
 
 # --- Функции ---
-# (Функции send_alert_email и send_telegram_alert остаются без изменений)
 def send_alert_email(subject, body):
+    """Отправляет email-оповещение подписчикам из БД."""
     if not SENDER_PASSWORD:
         print("ОШИБКА: Пароль для email не установлен.")
         return
+
+    # --- Получаем список email'ов из БД ---
+    try:
+        conn = sqlite3.connect(DB_FILE)
+        cursor = conn.cursor()
+        # Выбираем только непустые email'ы
+        cursor.execute("SELECT email FROM users WHERE email IS NOT NULL AND email != ''")
+        # Делаем список из кортежей вида ('mail@example.com',)
+        recipients = [row[0] for row in cursor.fetchall()]
+        conn.close()
+    except Exception as e:
+        print(f"Критическая ошибка при чтении email'ов из БД: {e}")
+        return
+
+    if not recipients:
+        print("Нет подписчиков на Email-рассылку.")
+        return
+    # ----------------------------------------
+
     try:
         msg = MIMEMultipart()
         msg['From'] = SENDER_EMAIL
-        msg['To'] = ", ".join(ALERT_RECIPIENTS)
+        # Важно: `To` может содержать много адресов, но отправляем мы каждому отдельно
         msg['Subject'] = subject
         msg.attach(MIMEText(body, 'plain', 'utf-8'))
+
         server = smtplib.SMTP_SSL('smtp.mail.ru', 465)
         server.login(SENDER_EMAIL, SENDER_PASSWORD)
-        server.sendmail(SENDER_EMAIL, ALERT_RECIPIENTS, msg.as_string())
+        # Отправляем письмо каждому получателю
+        server.sendmail(SENDER_EMAIL, recipients, msg.as_string())
         server.quit()
-        print(f"Email успешно отправлен.")
+        print(f"Email успешно отправлен {len(recipients)} подписчикам.")
     except Exception as e:
         print(f"Ошибка при отправке email: {e}")
 

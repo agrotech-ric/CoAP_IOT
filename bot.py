@@ -5,13 +5,17 @@ import os
 import psutil  # <-- Импорт для статистики
 import csv              # <-- Добавлено
 import datetime         # <-- Добавлено
-from collections import deque # <-- Добавлено
+from collections import deque
+import re # <-- Добавлено для простой проверки email
+
+# --- Импорты Aiogram ---
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart
-from aiogram.types import ReplyKeyboardMarkup, KeyboardButton  # <-- Изменили импорт для клавиатуры
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
 from aiogram.enums import ParseMode
 from aiogram.client.default import DefaultBotProperties
-
+from aiogram.fsm.context import FSMContext # <-- Для машины состояний
+from aiogram.fsm.state import State, StatesGroup # <-- Для машины состояний
 # --- Конфигурация ---
 BOT_TOKEN = "***REMOVED***"
 DB_FILE = "telegram_users.db"
@@ -19,32 +23,85 @@ DB_FILE = "telegram_users.db"
 # Настройка логирования
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
-
 # --- Инициализация Базы Данных ---
 def init_db():
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY,
-            notifications_enabled INTEGER NOT NULL DEFAULT 1
-        )
-    """)
-    conn.commit()
-    conn.close()
-    print("База данных бота инициализирована.")
+    try:
+        conn = sqlite3.connect(DB_FILE)
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                user_id INTEGER PRIMARY KEY,
+                notifications_enabled INTEGER NOT NULL DEFAULT 1,
+                email TEXT
+            )
+        """)
+        # Проверка и добавление колонки email, если ее нет (для обратной совместимости)
+        cursor.execute("PRAGMA table_info(users)")
+        columns = [column[1] for column in cursor.fetchall()]
+        if 'email' not in columns:
+            cursor.execute("ALTER TABLE users ADD COLUMN email TEXT")
+            logging.info("Колонка 'email' добавлена в таблицу 'users'.")
+        conn.commit()
+        conn.close()
+        logging.info("База данных бота успешно инициализирована.")
+    except Exception as e:
+        logging.error(f"Критическая ошибка при инициализации БД: {e}")
 
+# --- ИСПРАВЛЕННЫЕ Функции для работы с БД ---
+def execute_query(query, params=(), fetchone=False, fetchall=False):
+    """Универсальная функция для выполнения запросов к БД."""
+    try:
+        conn = sqlite3.connect(DB_FILE)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        cursor.execute(query, params)
+        if fetchone:
+            result = cursor.fetchone()
+            return dict(result) if result else {}
+        if fetchall:
+            results = cursor.fetchall()
+            return [dict(row) for row in results]
+        conn.commit()
+    except Exception as e:
+        logging.error(f"Ошибка выполнения запроса к БД: {e}, Запрос: {query}")
+        return None
+    finally:
+        if 'conn' in locals() and conn:
+            conn.close()
 
-# --- Функции для работы с БД (без изменений) ---
-def add_or_update_user(user_id: int, status: bool = True):
-    conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("""
-        INSERT INTO users (user_id, notifications_enabled) VALUES (?, ?)
-        ON CONFLICT(user_id) DO UPDATE SET notifications_enabled = excluded.notifications_enabled;
-    """, (user_id, int(status)))
-    conn.commit()
-    conn.close()
+def add_user_if_not_exists(user_id: int):
+    """Добавляет пользователя, если его еще нет. Ничего не делает, если он уже есть."""
+    logging.info(f"Проверка/добавление пользователя {user_id}")
+    execute_query(
+        "INSERT OR IGNORE INTO users (user_id) VALUES (?)",
+        (user_id,)
+    )
+
+def set_user_tg_notifications(user_id: int, status: bool):
+    """Устанавливает статус TG-уведомлений для пользователя."""
+    add_user_if_not_exists(user_id) # Гарантируем, что пользователь существует
+    logging.info(f"Установка TG-уведомлений для {user_id} в {status}")
+    execute_query(
+        "UPDATE users SET notifications_enabled = ? WHERE user_id = ?",
+        (int(status), user_id)
+    )
+
+def set_user_email(user_id: int, email: str | None):
+    """Устанавливает Email для пользователя."""
+    add_user_if_not_exists(user_id) # Гарантируем, что пользователь существует
+    logging.info(f"Установка Email для {user_id} в '{email}'")
+    execute_query(
+        "UPDATE users SET email = ? WHERE user_id = ?",
+        (email, user_id)
+    )
+
+def get_user(user_id: int) -> dict:
+    """Получает данные пользователя."""
+    return execute_query("SELECT * FROM users WHERE user_id = ?", (user_id,), fetchone=True)
+
+# --- Проверка Email (без изменений) ---
+def is_valid_email(email: str) -> bool:
+    return re.match(r"[^@]+@[^@]+\.[^@]+", email) is not None
 
 
 def get_last_sensor_data():
@@ -99,51 +156,25 @@ def get_disk_stats(path='/'):
             'percent': disk.percent}
 
 
-# --- Новая клавиатура (ReplyKeyboardMarkup) ---
-# Кнопки
-BTN_STATS = "📊 Статистика сервера"
-BTN_ENABLE_NOTIFICATIONS = "✅ Включить уведомления"
-BTN_DISABLE_NOTIFICATIONS = "❌ Отключить уведомления"
-
-
+class Form(StatesGroup): waiting_for_email = State()
+BTN_STATS = "📊 Статистика сервера"; BTN_EMAIL = "📧 Управлять Email"; BTN_ENABLE_NOTIFICATIONS = "✅ Включить TG-уведомления"; BTN_DISABLE_NOTIFICATIONS = "❌ Отключить TG-уведомления"
 def get_main_keyboard(user_id: int) -> ReplyKeyboardMarkup:
-    """Создает клавиатуру внизу экрана."""
-    is_enabled = get_user_notification_status(user_id)
-
-    # Выбираем, какую кнопку для уведомлений показать
-    notification_button = BTN_DISABLE_NOTIFICATIONS if is_enabled else BTN_ENABLE_NOTIFICATIONS
-
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text=BTN_STATS)],
-            [KeyboardButton(text=notification_button)],
-        ],
-        resize_keyboard=True,  # Делает кнопки более компактными
-        input_field_placeholder="Выберите действие..."  # Подсказка в поле ввода
-    )
-    return keyboard
-
-
-
+    user_data = get_user(user_id); tg_notifications_enabled = user_data.get('notifications_enabled', True)
+    notification_button = BTN_DISABLE_NOTIFICATIONS if tg_notifications_enabled else BTN_ENABLE_NOTIFICATIONS
+    return ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=BTN_STATS), KeyboardButton(text=BTN_EMAIL)],[KeyboardButton(text=notification_button)]], resize_keyboard=True, input_field_placeholder="Выберите действие...")
 
 # --- Инициализация бота и диспетчера ---
 dp = Dispatcher()
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.MARKDOWN))
 
-
-# --- Обработчики ---
+# --- ИСПРАВЛЕННЫЕ Обработчики ---
 @dp.message(CommandStart())
 async def handle_start(message: types.Message):
-    """Обработчик команды /start."""
     user_id = message.from_user.id
-    add_or_update_user(user_id, status=True)  # Добавляем или обновляем пользователя
-
+    add_user_if_not_exists(user_id) # Просто добавляем пользователя, если его нет
+    set_user_tg_notifications(user_id, True) # Включаем ему уведомления
     keyboard = get_main_keyboard(user_id)
-    await message.answer(
-        "Добро пожаловать в систему мониторинга! 🤖\n\n"
-        "Используйте кнопки ниже, чтобы получать статистику сервера или управлять подпиской на оповещения.",
-        reply_markup=keyboard
-    )
+    await message.answer("Добро пожаловать!", reply_markup=keyboard)
 
 
 @dp.message(F.text == BTN_STATS)
@@ -209,25 +240,58 @@ async def handle_stats_request(message: types.Message):
 
 
 @dp.message((F.text == BTN_ENABLE_NOTIFICATIONS) | (F.text == BTN_DISABLE_NOTIFICATIONS))
-async def handle_toggle_notifications(message: types.Message):
-    """Обработчик кнопок управления уведомлениями."""
+async def handle_toggle_tg_notifications(message: types.Message):
     user_id = message.from_user.id
     new_status = (message.text == BTN_ENABLE_NOTIFICATIONS)
-
-    add_or_update_user(user_id, status=new_status)
-
-    response_text = "✅ Уведомления включены." if new_status else "❌ Уведомления отключены."
-
-    # Отправляем ответ и обновляем клавиатуру
+    set_user_tg_notifications(user_id, new_status)  # Используем новую функцию
+    response_text = "✅ TG-уведомления включены." if new_status else "❌ TG-уведомления отключены."
     await message.answer(response_text, reply_markup=get_main_keyboard(user_id))
+
+
+@dp.message(F.text == BTN_EMAIL)
+async def handle_email_manage(message: types.Message, state: FSMContext):
+    user_id = message.from_user.id
+    add_user_if_not_exists(user_id)  # Гарантируем, что пользователь есть в базе
+    user_data = get_user(user_id)
+    current_email = user_data.get('email')
+
+    if current_email:
+        text = f"Ваш текущий Email: `{current_email}`\n\nОтправьте новый, чтобы изменить, или нажмите кнопку, чтобы отписаться."
+        keyboard = ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="Отписаться от Email")]], resize_keyboard=True,
+                                       one_time_keyboard=True)
+    else:
+        text = "Вы не подписаны на Email-оповещения. Отправьте свой Email, чтобы подписаться."
+        keyboard = types.ReplyKeyboardRemove()
+
+    await message.answer(text, reply_markup=keyboard)
+    await state.set_state(Form.waiting_for_email)
+
+
+@dp.message(F.text == "Отписаться от Email", Form.waiting_for_email)
+async def handle_email_unsubscribe(message: types.Message, state: FSMContext):
+    set_user_email(message.from_user.id, None)
+    await state.clear()
+    await message.answer("Вы успешно отписались от Email-рассылки.",
+                         reply_markup=get_main_keyboard(message.from_user.id))
+
+
+@dp.message(Form.waiting_for_email)
+async def handle_email_input(message: types.Message, state: FSMContext):
+    email_input = message.text.strip()
+
+    if is_valid_email(email_input):
+        set_user_email(message.from_user.id, email_input)  # Используем новую функцию
+        await state.clear()
+        await message.answer(f"✅ Ваш Email `{email_input}` успешно сохранен!",
+                             reply_markup=get_main_keyboard(message.from_user.id))
+    else:
+        await message.answer("❌ Похоже, это не Email. Попробуйте еще раз или напишите /start, чтобы отменить.")
 
 
 # --- Основная функция запуска ---
 async def main():
-    logging.info("Запуск бота...")
+    logging.info("Запуск бота...");
     init_db()
-
-    # Пропускаем старые обновления, чтобы бот не отвечал на команды, присланные, когда он был оффлайн
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
@@ -236,4 +300,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("Бот остановлен вручную.")
+        print("Бот остановлен.")
