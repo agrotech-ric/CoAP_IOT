@@ -1,0 +1,42 @@
+<!-- templates/index.html -->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Камеры</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+    .card { border: 1px solid #ddd; border-radius: 12px; padding: 12px; }
+    video { width: 100%; border-radius: 8px; background: #000; }
+  </style>
+</head>
+<body>
+  <h1>Онлайн-камеры</h1>
+  <div class="grid">
+    {% for cam in cams %}
+    <div class="card">
+      <h3>{{ cam.name }}</h3>
+      <video id="v_{{ cam.id }}" controls autoplay muted playsinline></video>
+      <script>
+        (function(){
+          const video = document.getElementById("v_{{ cam.id }}");
+          const src = "http://10.1.10.144:8888/{{ cam.id }}/index.m3u8"; // заменить IP
+          if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.src = src;
+          } else if (Hls.isSupported()) {
+            const hls = new Hls({ lowLatencyMode: true });
+            hls.loadSource(src);
+            hls.attachMedia(video);
+          } else {
+            video.outerHTML = "<p>Браузер не поддерживает HLS.</p>";
+          }
+        })();
+      </script>
+      <p><a href="http://10.1.10.144:8889/{{ cam.id }}" target="_blank">Открыть WebRTC-плеер</a></p>
+    </div>
+    {% endfor %}
+  </div>
+</body>
+</html>

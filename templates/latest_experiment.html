@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Данные эксперимента</title>
+    <style>
+        :root {
+            --bg-color: #1e1e1e;
+            --text-color: #e0e0e0;
+            --header-bg: #2d2d2d;
+            --table-header-bg: #007bff;
+            --table-border: #444;
+            --row-even-bg: #2a2a2a;
+            --row-hover-bg: #3c3c3c;
+            --accent-color: #007bff;
+            --button-text: #ffffff;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+        }
+        .container {
+            max-width: 95%;
+            margin: auto;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 20px;
+            background-color: var(--header-bg);
+            border-radius: 8px;
+            margin-bottom: 30px;
+        }
+        h1 {
+            color: var(--text-color);
+            margin: 0;
+        }
+        .controls {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+        label {
+            font-size: 1em;
+        }
+        select {
+            padding: 8px 12px;
+            border-radius: 5px;
+            border: 1px solid var(--table-border);
+            background-color: #252526;
+            color: var(--text-color);
+            font-size: 1em;
+        }
+        .download-btn {
+            display: inline-block;
+            padding: 8px 16px;
+            background-color: var(--accent-color);
+            color: var(--button-text);
+            text-decoration: none;
+            border-radius: 5px;
+            font-weight: bold;
+            transition: background-color 0.2s;
+        }
+        .download-btn:hover {
+            background-color: #0056b3;
+        }
+        .table-container {
+            overflow-x: auto; /* Для прокрутки на маленьких экранах */
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+        }
+        th, td {
+            border: 1px solid var(--table-border);
+            padding: 10px 12px;
+            text-align: left;
+            white-space: nowrap; /* Чтобы данные не переносились */
+        }
+        thead {
+            background-color: var(--table-header-bg);
+            color: white;
+        }
+        tbody tr:nth-child(even) {
+            background-color: var(--row-even-bg);
+        }
+        tbody tr:hover {
+            background-color: var(--row-hover-bg);
+        }
+        .placeholder {
+            text-align: center;
+            padding: 50px;
+            font-size: 1.2em;
+            color: #888;
+            border: 2px dashed var(--table-border);
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Данные эксперимента</h1>
+            <div class="controls">
+                <label for="file-selector">Выберите файл:</label>
+                <select id="file-selector" onchange="viewFile()">
+                    <option value="" disabled {% if not selected_file_name %}selected{% endif %}>--- Показать данные ---</option>
+                    {% for file in all_files %}
+                        <option value="{{ file }}" {% if file == selected_file_name %}selected{% endif %}>
+                            {{ file }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <a href="http://10.1.10.144:5000/download/experiment_archive" class="download-btn" target="_blank">Скачать весь архив</a>
+            </div>
+        </div>
+
+        {% if selected_file_data %}
+            <h2>Последние 50 записей из файла: {{ selected_file_name }}</h2>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            {% for col_name in selected_file_data.header %}
+                                <th>{{ col_name }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in selected_file_data.rows %}
+                            <tr>
+                                {% for col_name in selected_file_data.header %}
+                                    <td>{{ row[col_name] }}</td>
+                                {% endfor %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="placeholder">Выберите файл из списка выше, чтобы посмотреть данные.</p>
+        {% endif %}
+    </div>
+
+    <script>
+        function viewFile() {
+            const selector = document.getElementById('file-selector');
+            const selectedFile = selector.value;
+            if (selectedFile) {
+                // Перезагружаем страницу с параметром ?file=...
+                window.location.href = '/experiment/latest?file=' + encodeURIComponent(selectedFile);
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,12 +1,15 @@
 import requests
 import os
+from dotenv import load_dotenv
+
 
 # --- НАСТРОЙКИ ---
 # Задайте вашу системную инструкцию по умолчанию здесь
-DEFAULT_SYSTEM_PROMPT = "Ты — полезный и дружелюбный пират. Отвечай кратко и по делу."
-
+DEFAULT_SYSTEM_PROMPT = "Ты — полезный и дружелюбный ассистент. Отвечай кратко и по делу."
+load_dotenv()
+os.getenv("MISTRAL_TOKEN")
 # Ваш API ключ
-api_key = "***REMOVED***"
+api_key = os.getenv("MISTRAL_TOKEN")
 
 # URL API
 api_url = "https://api.mistral.ai/v1/chat/completions"

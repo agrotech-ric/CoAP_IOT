@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# !/usr/bin/env python3
 import os
 import csv
 import time
@@ -10,6 +9,8 @@ from email.mime.text import MIMEText
 from collections import deque
 import sqlite3
 import requests
+from dotenv import load_dotenv
+
 
 # STATE_FILE_TO_RESET = "last_alert_time.txt"
 # if os.path.exists(STATE_FILE_TO_RESET):
@@ -19,17 +20,19 @@ import requests
 #     except OSError as e:
 #         print(f"Ошибка при удалении файла состояния: {e}")
 
+load_dotenv()
+
 # --- Конфигурация ---
-SENDER_EMAIL = "agrotech.alert@mail.ru"
-SENDER_PASSWORD = os.environ.get("MAIL_PASSWORD", "***REMOVED***")
+SENDER_EMAIL = os.getenv("ALERTER_EMAIL")
+SENDER_PASSWORD = os.getenv("ALERTER_PASSWORD")
 TEMP_MIN = 23.0
 TEMP_MAX = 30.0
-HUMIDITY_MIN = 40.0
-HUMIDITY_MAX = 60.0
+HUMIDITY_MIN = 20.0
+HUMIDITY_MAX = 40.0
 CHECK_INTERVAL_SECONDS = 10
 DATA_MAX_AGE_MINUTES = 15
 ALERT_COOLDOWN_SECONDS = 60 * 120
-BOT_TOKEN = "***REMOVED***"
+BOT_TOKEN = os.getenv("BOT_TOKEN")
 LAST_ALERT_STATE_FILE = "last_alert_time.txt"
 CHECK_LOCK_FILE = "alert_check.lock"
 

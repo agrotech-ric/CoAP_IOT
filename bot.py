@@ -174,7 +174,7 @@ async def handle_start(message: types.Message):
     add_user_if_not_exists(user_id) # Просто добавляем пользователя, если его нет
     set_user_tg_notifications(user_id, True) # Включаем ему уведомления
     keyboard = get_main_keyboard(user_id)
-    await message.answer("Добро пожаловать!", reply_markup=keyboard)
+    await message.answer("Добро пожаловать в AgrotechServiceBot!", reply_markup=keyboard)
 
 
 @dp.message(F.text == BTN_STATS)

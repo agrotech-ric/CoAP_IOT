@@ -1,6 +1,6 @@
 Chart.defaults.color = 'white';
 
-const API_URL = 'http://10.1.10.144:5000/api';
+const API_URL = '/api';
 let data = [];
 
 // Temporary Data

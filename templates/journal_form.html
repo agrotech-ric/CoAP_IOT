@@ -362,7 +362,7 @@ async function loadPlantOptions() {
     select.innerHTML = ''; // очистим перед загрузкой
 
     try {
-      const res = await fetch('http://10.1.10.144:5000/api/plants');
+      const res = await fetch('/api/plants');
       if (!res.ok) throw new Error(`Status ${res.status}`);
       const plants = await res.json();
 
@@ -497,7 +497,7 @@ await loadPlantOptions();
   if (temperature !== '') payload.temperature = Number(temperature);
 
     try {
-      const res = await fetch('http://10.1.10.144:5000/api/plants', {
+      const res = await fetch('/api/plants', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

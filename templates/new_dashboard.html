@@ -1359,7 +1359,7 @@ let currentDisplayMode = 'now'; // <--- ДОБАВЛЕНО: 'now' или 'histor
     });
 
 
-    
+
     const ctxTemperature = document.getElementById('temperatureChart').getContext('2d');
     temperatureChartupdater = new Chart(ctxTemperature, {
         type: 'line',
@@ -1704,7 +1704,7 @@ function stopRealtimeUpdates() {
     let isHistoricalData = false;
 
     if (dateString && dateString !== 'now') {
-        fetchUrl = `http://10.1.10.144:5000/data_by_date?date=${dateString}`;
+        fetchUrl = `/data_by_date?date=${dateString}`;
         isHistoricalData = true;
         console.log(`Fetching historical data for: ${dateString}`);
     } else {
