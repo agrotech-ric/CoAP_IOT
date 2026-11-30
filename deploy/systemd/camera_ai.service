@@ -1,0 +1,19 @@
+# Deployment example reflecting the existing installation; adapt paths before installing.
+[Unit]
+Description=Camera AI processing
+After=network.target
+
+[Service]
+Type=simple
+User=iot
+Group=iot
+WorkingDirectory=/home/iot/Desktop/CoAP_IOT
+ExecStart=/home/iot/.virtualenvs/CoAP_IOT/bin/python /home/iot/Desktop/CoAP_IOT/people_detection.py
+Restart=always
+RestartSec=3
+UMask=0022
+StandardOutput=journal
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target

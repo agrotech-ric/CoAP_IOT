@@ -1,0 +1,19 @@
+# Deployment example reflecting the existing installation; adapt paths before installing.
+[Unit]
+Description=CoAP IoT dashboard
+After=network.target
+
+[Service]
+Type=simple
+User=iot
+Group=iot
+WorkingDirectory=/home/iot/Desktop/CoAP_IOT
+ExecStart=/home/iot/.virtualenvs/CoAP_IOT/bin/gunicorn --workers 3 --bind 0.0.0.0:5000 --timeout 180 CoAP_server:app
+Restart=always
+RestartSec=5
+UMask=0077
+StandardOutput=append:/home/iot/Desktop/CoAP_IOT/runtime/logs/server.log
+StandardError=append:/home/iot/Desktop/CoAP_IOT/runtime/logs/server_error.log
+
+[Install]
+WantedBy=multi-user.target

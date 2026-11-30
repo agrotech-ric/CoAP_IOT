@@ -1,0 +1,19 @@
+# Deployment example reflecting the existing installation; adapt paths before installing.
+[Unit]
+Description=CoAP IoT Telegram bot
+After=network.target
+
+[Service]
+Type=simple
+User=iot
+Group=iot
+WorkingDirectory=/home/iot/Desktop/CoAP_IOT
+ExecStart=/home/iot/.virtualenvs/CoAP_IOT/bin/python3 /home/iot/Desktop/CoAP_IOT/bot.py
+Restart=always
+RestartSec=10
+UMask=0077
+StandardOutput=append:/home/iot/Desktop/CoAP_IOT/runtime/logs/bot.log
+StandardError=append:/home/iot/Desktop/CoAP_IOT/runtime/logs/bot_error.log
+
+[Install]
+WantedBy=multi-user.target

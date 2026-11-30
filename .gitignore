@@ -16,8 +16,6 @@ __pycache__/
 node_modules/
 .idea/
 *.csv
-*.bin
-*.pt
 *.sqlite
 *.sqlite3
 box_data/
@@ -25,3 +23,11 @@ experiment/
 csv_data/
 .coverage
 htmlcov/
+
+# Local measurements, database, photos, logs and caches are not source files.
+/runtime/
+*.egg-info/
+/build/
+/dist/
+!tests/fixtures/**/*.csv
+.venv/

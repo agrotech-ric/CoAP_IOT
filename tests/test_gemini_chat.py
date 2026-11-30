@@ -9,7 +9,7 @@ import pytest
 def gemini(monkeypatch):
     monkeypatch.setenv('COAP_ENV_FILE', '/dev/null')
     monkeypatch.setenv('GEMINI_API_KEY', 'test-only-gemini-key')
-    module = importlib.import_module('chatbot_utils')
+    module = importlib.import_module('coap_iot.chat')
     monkeypatch.setattr(module, 'DEFAULT_MODEL', 'gemini-3.5-flash-lite')
     factory = MagicMock()
     client = factory.return_value.__enter__.return_value

@@ -1,5 +1,14 @@
-# JWT integration overlay for MicroTrack
+# MicroTrack JWT integration overlay
 
-These files are the changes applied to the separate Go service at /home/iot/MicroTrack. They must be overlaid on the existing MicroTrack source tree, not compiled as a standalone project. No .env, MongoDB credentials or executable binaries are included.
+This directory contains changes applied to the separate Go service at `/home/iot/MicroTrack`. It is not a complete project: `go.mod` and other required source files are absent. Apply the files to the full MicroTrack source tree rather than trying to build this directory alone.
 
-Both Flask and MicroTrack require the same random JWT_SECRET. The systemd drop-in ../microtrack-jwt.conf loads it from /etc/coap-iot-jwt.env. Run go test ./... and go build in the complete MicroTrack project after applying these files.
+Flask and MicroTrack need the same private random `JWT_SECRET`. [`../systemd/microtrack-jwt.conf`](../systemd/microtrack-jwt.conf) loads it from `/etc/coap-iot-jwt.env` in the existing installation.
+
+After applying the overlay, run these commands in the **complete MicroTrack project**:
+
+```bash
+go test ./...
+go build
+```
+
+The overlay includes JWT configuration, authentication handling, middleware and route changes. MongoDB configuration, private environment files and executable binaries are not included.

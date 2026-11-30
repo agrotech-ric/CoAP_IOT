@@ -18,8 +18,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def alerts(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('COAP_ENV_FILE', '/dev/null')
+    monkeypatch.setenv('COAP_DATA_DIR', str(tmp_path))
     sys.path.insert(0, str(ROOT))
-    spec = importlib.util.spec_from_file_location('alerts_test', ROOT / 'alerter.py')
+    spec = importlib.util.spec_from_file_location('alerts_test', ROOT / 'coap_iot/notifications/alerter.py')
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     monkeypatch.setattr(module, 'SENDER_PASSWORD', 'test-only')
     monkeypatch.setattr(module, 'SENDER_EMAIL', 'sender@example.invalid')
@@ -27,8 +28,8 @@ def alerts(tmp_path, monkeypatch):
     with sqlite3.connect(module.DB_FILE) as db:
         db.execute('CREATE TABLE users (user_id INTEGER, notifications_enabled INTEGER, email TEXT)')
         db.execute("INSERT INTO users VALUES (1,1,'test@example.invalid')")
-    pathlib.Path('box_data').mkdir()
-    with (pathlib.Path('box_data') / (datetime.date.today().isoformat() + '.csv')).open('w') as target:
+    pathlib.Path('measurements/box_data').mkdir(parents=True, exist_ok=True)
+    with (pathlib.Path('measurements/box_data') / (datetime.date.today().isoformat() + '.csv')).open('w') as target:
         writer = csv.DictWriter(target, fieldnames=['timestamp', 'air_temperature', 'air_humidity'])
         writer.writeheader(); writer.writerow({'timestamp': datetime.datetime.now().isoformat(), 'air_temperature': 99, 'air_humidity': 30})
     return module

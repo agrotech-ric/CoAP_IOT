@@ -7,8 +7,8 @@ const dom = new JSDOM('<div id="chat"></div><table id="dataTable"><tbody></tbody
   url: 'https://example.invalid', runScripts: 'outside-only'
 });
 const { window } = dom;
-window.eval(fs.readFileSync(path.join(root, 'static/vendor/purify.min.js'), 'utf8'));
-window.eval(fs.readFileSync(path.join(root, 'static/safe-dom.js'), 'utf8'));
+window.eval(fs.readFileSync(path.join(root, 'coap_iot/static/vendor/purify.min.js'), 'utf8'));
+window.eval(fs.readFileSync(path.join(root, 'coap_iot/static/safe-dom.js'), 'utf8'));
 window.marked = { parse: text => text };
 const attacks = [
   '<img src=x onerror="window.pwned=true">',
@@ -32,7 +32,7 @@ delete window.DOMPurify;
 window.renderBotReply(chat, attacks[0]);
 assert.equal(chat.querySelectorAll('img').length, 0);
 assert.ok(chat.textContent.includes(attacks[0]));
-const source = fs.readFileSync(path.join(root, 'static/script.js'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'coap_iot/static/script.js'), 'utf8');
 const render = source.slice(source.indexOf('function renderTable('), source.indexOf('function renderPagination('));
 window.eval(`let data = [{notes:${JSON.stringify(attacks[0])},plant:'<b>plant</b>'}]; let currentPage=1; const rowsPerPage=8; ${render}; renderTable();`);
 const table = window.document.getElementById('dataTable');

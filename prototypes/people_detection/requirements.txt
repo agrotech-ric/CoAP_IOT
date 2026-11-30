@@ -1,0 +1,4 @@
+# Versions present in the server environment during the 2026-11-30 inventory.
+ultralytics==8.4.21
+opencv-python==4.12.0.88
+torch==2.10.0

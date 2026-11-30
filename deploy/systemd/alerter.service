@@ -1,0 +1,19 @@
+# Deployment example reflecting the existing installation; adapt paths before installing.
+[Unit]
+Description=CoAP IoT alert delivery
+After=network.target
+
+[Service]
+Type=simple
+User=iot
+Group=iot
+WorkingDirectory=/home/iot/Desktop/CoAP_IOT
+ExecStart=/home/iot/.virtualenvs/CoAP_IOT/bin/python3 /home/iot/Desktop/CoAP_IOT/alerter.py
+Restart=always
+RestartSec=10
+UMask=0077
+StandardOutput=append:/home/iot/Desktop/CoAP_IOT/runtime/logs/alerter.log
+StandardError=append:/home/iot/Desktop/CoAP_IOT/runtime/logs/alerter_error.log
+
+[Install]
+WantedBy=multi-user.target

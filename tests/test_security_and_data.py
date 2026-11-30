@@ -19,15 +19,15 @@ sys.path.insert(0, str(ROOT))
 def server(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for name, value in {
-        'COAP_ENV_FILE': '/dev/null', 'FLASK_SECRET_KEY': 'session-test-' + 'x' * 40,
+        'COAP_ENV_FILE': '/dev/null', 'COAP_DATA_DIR': str(tmp_path), 'FLASK_SECRET_KEY': 'session-test-' + 'x' * 40,
         'JWT_SECRET': 'jwt-test-' + 'y' * 40, 'PHOTO_UPLOAD_TOKEN': 'photo-test-' + 'z' * 40,
         'PHOTO_GALLERY_PASSWORD': 'test-gallery-password', 'PHOTO_UPLOAD_DIR': str(tmp_path / 'photos'),
-        'SYSTEM_PROMPT_FILE': str(ROOT / 'system_prompt.txt'), 'LAT': '', 'LON': '',
+        'SYSTEM_PROMPT_FILE': str(ROOT / 'coap_iot/resources/system_prompt.txt'), 'LAT': '', 'LON': '',
         'ENABLE_FORECAST_WORKER': '0',
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(requests.sessions.Session, 'request', lambda *a, **kw: pytest.fail('Unexpected network request'))
-    spec = importlib.util.spec_from_file_location('coap_test_server', ROOT / 'CoAP_server.py')
+    spec = importlib.util.spec_from_file_location('coap_test_server', ROOT / 'coap_iot/server.py')
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, spec.name, module)
     spec.loader.exec_module(module)
@@ -67,7 +67,7 @@ def test_signed_jwt_and_reject_unsigned_expired_missing_exp(server):
 @pytest.mark.parametrize('value', ['bad', float('nan'), float('inf'), {}, [], True, -101, 151])
 def test_reject_bad_reading_without_writing(server, value):
     assert post_reading(server, temperature=value).status_code == 400
-    assert not list(pathlib.Path('box_data').glob('*.csv'))
+    assert not list(pathlib.Path('measurements/box_data').glob('*.csv'))
 
 
 def test_reject_non_object_or_device_type(server):
@@ -90,7 +90,7 @@ def test_real_and_historical_readings_are_not_simulated(server):
 
 def test_bad_legacy_csv_does_not_crash_or_emit_nan(server):
     assert post_reading(server).status_code == 201
-    filename = next(pathlib.Path('box_data').glob('*.csv'))
+    filename = next(pathlib.Path('measurements/box_data').glob('*.csv'))
     import csv
     with filename.open() as source:
         rows = list(csv.DictReader(source))
@@ -163,7 +163,7 @@ def test_monitor_no_initial_data_leak(server):
 
 def test_expired_forecast_empty_and_future_dates_preserved(server):
     import ast
-    tree = ast.parse((ROOT / 'CoAP_server.py').read_text())
+    tree = ast.parse((ROOT / 'coap_iot/server.py').read_text())
     outer = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_data')
     fn = next(n for n in outer.body if isinstance(n, ast.FunctionDef) and n.name == '_sliding_forecast')
     ns = {'datetime': datetime, 'math': __import__('math')}
@@ -189,7 +189,7 @@ def test_forecast_invalidates_empty_file_and_missing_cache(server):
 
 def test_tcn_uses_latest_observations():
     import ast
-    tree = ast.parse((ROOT / 'forecast_script.py').read_text())
+    tree = ast.parse((ROOT / 'coap_iot/forecasting.py').read_text())
     assignment = next(n for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'latest_input_scaled' for t in n.targets))
     class SliceData:
         def __getitem__(self, key):
@@ -209,7 +209,7 @@ def test_experiment_readings_validate_before_append(server):
     client = server.app.test_client()
     body = {'device_id': 'esp_water_test', 'ph_level': 7, 'tds': 25, 'water_temperature': 23, 'consumption': 0}
     assert client.post('/sensor/data_experiment', json=body).status_code == 201
-    filename = next(pathlib.Path('experiment').glob('*.csv'))
+    filename = next(pathlib.Path('measurements/experiment').glob('*.csv'))
     before = filename.read_bytes()
     body['ph_level'] = 'invalid'
     assert client.post('/sensor/data_experiment', json=body).status_code == 400
@@ -243,3 +243,25 @@ def test_unauthenticated_chat_cannot_call_provider(server, monkeypatch):
     provider = Mock(); monkeypatch.setattr(server, 'completeChat', provider)
     assert server.app.test_client().post('/chat', json={'message': 'Привет'}).status_code == 401
     provider.assert_not_called()
+
+
+def test_relocated_server_keeps_data_and_resources_after_chdir(server, tmp_path, monkeypatch):
+    """Moving the package must not redirect writes or lose Flask resources."""
+    elsewhere = tmp_path / 'unrelated-working-directory'
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    assert post_reading(server, temperature=26).status_code == 201
+    assert list((tmp_path / 'measurements/box_data').glob('*.csv'))
+    assert not (elsewhere / 'box_data').exists()
+    client = server.app.test_client()
+    assert client.get('/').status_code == 200
+    assert client.get('/static/auth.js').status_code == 200
+    assert client.get('/static/vendor/purify.min.js').status_code == 200
+    assert client.get('/data', headers=headers(server)).get_json()['air_temperature'] == 26
+
+
+def test_relative_runtime_directory_is_rejected(monkeypatch):
+    from coap_iot.config import runtime_path
+    monkeypatch.setenv('COAP_DATA_DIR', 'relative-state')
+    with pytest.raises(ValueError, match='absolute'):
+        runtime_path('database', 'telegram_users.db')

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coap-iot"
+version = "0.1.0"
+description = "Growbox monitoring server, experiments and device tools"
+requires-python = ">=3.11"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.packages.find]
+include = ["coap_iot*", "tools*", "prototypes*"]
+
+[tool.setuptools.package-data]
+coap_iot = ["resources/*", "templates/*", "static/*", "static/vendor/*"]
+"prototypes.camera" = ["templates/*", "static/.gitkeep"]
+"prototypes.charts_polling" = ["templates/*"]
+"prototypes.charts_socketio" = ["templates/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

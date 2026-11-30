@@ -1,79 +1,66 @@
-# Исправления безопасности и поведения, 2026-11-30
+# Deployment
 
-## Изменения
+These examples describe the existing Linux installation. Adapt paths, users, environments and external dependencies before using them on another host.
 
-1. Flask проверяет подпись JWT через PyJWT, допускает только HS256 и требует exp, userID и role. Истёкшие, неподписанные и подделанные токены отклоняются. Go-сервис MicroTrack переведён на тот же новый внешний JWT_SECRET; его middleware также ограничивает алгоритм и проверяет обязательные поля. Чтение растений теперь требует авторизации. После ротации нужен повторный вход.
-2. BOT_TOKEN и ключ загрузки удалены из исходников. .env удалён из индекса Git; локальная конфигурация указывает на закрытый файл за пределами репозитория. .env, локальные env-файлы, журналы и база подписчиков исключены из добавления в Git. История подготовлена заново без секретов, локальной конфигурации и рабочих артефактов. Переписывание истории не отзывает ключи у провайдеров.
-3. Независимые случайные JWT_SECRET и FLASK_SECRET_KEY: по 32 байта случайности (64 шестнадцатеричных символа). Пароль галереи: 24 случайных байта в URL-safe кодировке. Пароля по умолчанию нет; без настройки вход возвращает 503. Ключ загрузки больше не подписывает сессии и не даёт права просматривать галерею.
-4. Поля таблицы журнала и сообщения пользователя выводятся через textContent/текстовые узлы. Markdown ответа проходит через локальную DOMPurify 3.5.0 с ограниченным списком тегов/атрибутов. Скрипты, обработчики событий, iframe, изображения и опасные ссылки не допускаются. Если очиститель недоступен, используется обычный текст.
-5. Числовые поля датчиков проверяются до записи: тип, конечность и диапазон. Некорректные JSON, NaN, Infinity, массивы и логические значения отклоняются с 400. Старые повреждённые значения CSV не ломают /data. Запись строк и заголовка защищена flock между процессами. Изменение аутентификации отправителей отложено по указанию пользователя.
-6. Реальные и исторические soil1–soil5, EC и TDS читаются из CSV. Отсутствующие значения возвращаются как null, а не как выдуманные измерения. Генератор демоданных используется только при simulate=1. Интерфейс показывает N/A для отсутствующих показаний.
-7. NumPy закреплён на 2.1.3, совместимой с TensorFlow 2.19.0. Добавлены PyJWT и Gunicorn; установка requirements.txt и pip check проверены.
-8. Вход TCN — последние INPUT_LEN наблюдений, а не последнее обучающее окно, отстававшее на FORECAST_STEPS. ARIMA также обучается на последних наблюдениях. CSV прогнозов публикуются атомарно.
-9. В API сохраняются реальные временные метки прогноза. После исчерпания горизонта возвращается пустой список; циклического повторения и переименования старых точек в новые нет. Пустой, повреждённый или удалённый файл инвалидирует кэш. Генерация вынесена из каждого Gunicorn worker в одну systemd-службу с таймером и ограничениями ресурсов.
-10. Успех доставки проверяется по ответу SMTP и HTTP/ok Telegram. Пауза хранится отдельно для каждого адресата и канала, только после успешной доставки. Неудачные отправки повторяются, уже успешные получатели не получают повтор при отказе другого канала. Старый глобальный cooldown сохраняется на время перехода.
-11. HTTP-прокси передаёт все query-параметры, включая повторяющиеся, исходное тело и Authorization. Есть таймауты и ответы 502/504 при недоступном upstream. Сохранено следование перенаправлениям upstream, необходимое для маршрутов с завершающим слешем.
-12. Проверка оповещений использует flock. Оставшийся файл сам по себе не блокирует работу; ОС освобождает блокировку после завершения процесса. Файл не удаляется, чтобы параллельные процессы всегда блокировали один inode.
+## Installed services
 
-## Где находятся секреты
+The checkout is `/home/iot/Desktop/CoAP_IOT`, with Python in `/home/iot/.virtualenvs/CoAP_IOT`. Application services run as `iot`.
 
-- `/home/iot/.config/coap-iot/runtime.env`: рабочие секреты Python-служб, права 600; родительский каталог 700.
-- `/etc/coap-iot-jwt.env`: только общий JWT_SECRET для Go-службы, права 600, владелец root.
-- `.env`: локальный путь COAP_ENV_FILE, без рабочих ключей; не отслеживается Git.
-- `.photo-upload.env` и `/etc/coap-server-photo-upload.env`: новый ключ загрузки фотографий, согласованный с runtime.env; права файлов 600.
-- `/home/iot/.local/state/coap-security-backup/`: закрытая копия состояния до исправлений для отката; она содержит старые секреты и не предназначена для публикации.
+| Service | Entry point | Purpose |
+|---|---|---|
+| `coap_server.service` | Gunicorn `CoAP_server:app`, port 5000 | Main HTTP application |
+| `bot.service` | `bot.py` | Telegram subscriptions and status |
+| `alerter.service` | `alerter.py` | Sensor alert delivery |
+| `coap-forecast.service` / `.timer` | `forecast_script.py` | Periodic TCN/ARIMA training and CSV publication |
+| `camera_ai.service` | `people_detection.py` | RTSP → YOLO → RTMP processing |
 
-Значения новых ключей намеренно не записаны в этот документ и чат. Пароль галереи можно посмотреть локально в runtime.env. Ротация FLASK_SECRET_KEY сбрасывает старые сессии галереи.
+Examples are in [`systemd/`](systemd/). The small root launchers preserve the installed commands. The bot and alerter share `runtime/database/` and `runtime/state/`. File-based logs go to `runtime/logs/`; the layout drop-ins override the earlier log locations.
 
-## Что отложено или требует действий владельца аккаунта
+MicroTrack at `/home/iot/MicroTrack`, MongoDB, MediaMTX and nginx are separate deployments. The root `static` symlink supports an existing nginx alias on port 5001. The main domain proxies Flask under `/dashboard/`. The `flask_app` symlink preserves an older inactive service/socket path.
 
-По указанию пользователя пока не изменены протокол отправки ESP32 и их прошивки, поэтому приём показаний ещё не аутентифицирует устройство. Валидация данных не заменяет аутентификацию. Эксперимент по отправке фото остановлен; действующих внешних отправителей, по подтверждению владельца, нет.
+## Configuration
 
-Токен Telegram заменён на новый, предоставленный владельцем, и проверен через getMe. Владелец подтвердил замену пароля почты и ключа OpenRouter. Новый SMTP-пароль проверен успешной авторизацией без отправки письма. Статус отзыва прежнего Mistral-токена отдельно не проверялся. Случайная локальная строка не может заменить действующий внешний токен/API-ключ. Для Telegram используется BOT_TOKEN, для почты ALERTER_PASSWORD. Старые OPENROUTER_API_KEY и MISTRAL_TOKEN удалены из активной конфигурации при переходе на Gemini; это не отзывает их у провайдеров.
+Private configuration is loaded through `COAP_ENV_FILE`. Set an absolute `COAP_DATA_DIR`, preserve independent Flask/JWT/photo credentials and share `JWT_SECRET` with MicroTrack. Paths such as `SYSTEM_PROMPT_FILE` and `PHOTO_UPLOAD_DIR` must match the installation; see [the configuration reference](../docs/getting-started.md#configuration).
 
-История Git очищена от прежних литералов. Отзыв старых внешних ключей необходим независимо от удаления их из истории и текущих файлов.
+The photo-upload drop-in can load `/etc/coap-server-photo-upload.env`. The MicroTrack JWT drop-in uses `/etc/coap-iot-jwt.env`. These private files are not included in Git. The server's runtime directory and private configuration must be accessible to their service user and restricted from unrelated users.
 
-## Проверки
+Keep `ENABLE_FORECAST_WORKER=0` when the systemd forecast timer is enabled. The timer starts a single training process; the service example sets CPU, memory and time limits.
 
-- `python -m pip install -r requirements-test.txt` и `python -m pytest -q`: регрессионные тесты JWT, галереи, входных данных, реальных показаний, прогноза, прокси и уведомлений. Внешние сетевые запросы подменены; реальные сообщения не отправляются.
-- Node >=24.15: `npm --prefix tests install` и `npm --prefix tests test`: проверки безопасного DOM и очистки HTML через jsdom.
-- В окружении с TensorFlow: `python tests/forecast_smoke.py`: реальный короткий запуск TCN/ARIMA на искусственных данных в отдельном временном каталоге. Размеры модели и горизонта уменьшены только внутри smoke-теста.
-- `/home/iot/MicroTrack`: `go test ./...` и `go build`.
-- `python -m pip install --dry-run -r requirements.txt`, затем установка и `python -m pip check`.
+## Changes on a running server
 
-## Установка служб
+Prepare and test in a separate checkout. Inventory external paths and preserve current source, configuration and a consistent database backup. Do not copy a stale state snapshot over newly received measurements.
 
-`deploy/microtrack-jwt.conf` подключается к microtrack.service как drop-in; перед перезапуском нужно установить тот же JWT_SECRET, что использует Flask, и собрать Go-бинарник. `deploy/coap-private-files.conf` задаёт UMask=0077 Python-службам. `coap-forecast.service` и `coap-forecast.timer` запускают один прогноз примерно раз в 30 минут, вместо трёх копий в Gunicorn.
+For a layout or state migration:
 
-После изменения внешних секретов перезапускайте только их потребителей: bot.service и alerter.service для Telegram, alerter.service для почты, coap_server.service для Gemini. Текущие сервисы этого хоста настроены на указанные абсолютные пути; для другого сервера пути и пользователей нужно адаптировать.
+1. Stop the relevant project services and forecast timer; wait for writers to stop.
+2. Copy the latest data, preserving modification times, ownership and permissions.
+3. Check file hashes and SQLite integrity before switching directories or paths.
+4. Restore the expected installation path, private configuration and service settings.
+5. Start the application services once, then verify their actual outputs.
 
+Stopping `camera_ai.service` temporarily interrupts the processed stream. Allow for model initialization and HLS segment warmup after restarting it. Do not restart unrelated services to compensate for an unverified path problem.
 
-## Чат Gemini через Google AI Studio
+## Checks after deployment
 
-Чат использует официальный google-genai 3.6.1 и client.interactions.create(). Рабочая модель — gemini-3.5-flash-lite: проверен реальный ответ на предоставленном ключе Free Tier. Пример с gemini-4-carbon на этом ключе возвращает 429 с нулевой квотой бесплатного тарифа; по выбору пользователя используется доступная бесплатная модель.
+- Main pages and assets load through the deployed reverse-proxy prefix.
+- JWT-protected APIs reject unauthenticated calls and accept a valid session/token.
+- Gallery listing and file access require its separate session.
+- Firmware downloads return the intended binary files.
+- MicroTrack can serve an authenticated plant-list request.
+- New ESP32 rows appear in the intended measurement directory.
+- The forecast timer publishes fresh files to `runtime/forecasts/`.
+- The processed camera stream produces a playable HLS playlist.
 
-GEMINI_API_KEY, GEMINI_MODEL и GEMINI_TIMEOUT_SECONDS хранятся только в закрытом runtime.env. Старые настройки OPENROUTER_* и MISTRAL_TOKEN удалены из активного файла. Их отзыв в аккаунтах прежних провайдеров всё равно остаётся отдельным действием владельца.
+Routine checks do not need a paid chat request, a journal write or a test notification to real subscribers.
 
-Системная инструкция и текущие/исторические показатели датчиков передаются отдельно от истории пользователя. Последние десять сообщений преобразуются в шаги user_input/model_output. Вызовы stateless: store=False; серверные interaction ID между пользователями не разделяются. Инструменты и исполнение кода модели не включены. Клиент закрывается после запроса; задан общий таймаут 120 секунд, повторные запросы SDK отключены. Лимит ответа — 2048 токенов.
+## Rollback
 
-Ошибки квоты, доступа и таймауты возвращаются как JSON с корректным HTTP-статусом; текст ответа провайдера и ключи не попадают в ответ браузеру или журнал приложения. Существующая очистка Markdown через DOMPurify сохранена.
+Stop new consumers before restoring the previous code. First copy any newly accumulated runtime data back to the previous layout, then restore private configuration, service drop-ins and directory names. Restart the previous services and repeat the operational checks. Do not replace current subscriber preferences, delivery state or readings with an initial backup.
 
-Google SDK требует pydantic >=2.12.5; aiogram обновлён с 3.22.0 до совместимой 3.23.0 в общем окружении служб. Проверяются загрузка бота, pip check и регрессионные тесты. Для модульных тестов Gemini используется подменённый клиент без сетевых запросов.
+The dated [reorganization plan](../docs/server-reorganization-plan.md) and [results](../docs/server-reorganization-result.md) describe the completed host migration. Detailed backups and its operational rollback script are stored privately outside Git.
 
-Проверка после переключения: 45 регрессионных тестов прошли; реальный POST /chat вернул HTTP 200 и ответ Gemini с текущей температурой из CSV. Ключ отсутствует в файлах проекта, права runtime.env — 600. Flask-служба работает. BOT_TOKEN затем заменён на новый токен, предоставленный владельцем. Метод Telegram getMe подтвердил авторизацию и ожидаемый ID бота. bot.service и alerter.service перезапущены с новой закрытой конфигурацией; тестовые сообщения не отправлялись.
+## Legacy host entries
 
+`gunicorn.service` and `flask_app.service` were inactive during inspection. A disabled `plan_b.service` referenced `top_secret.py`, which was already absent before the migration. These entries were not started or reconstructed. The host's original service configuration was backed up privately.
 
-## Публикация исходников и очистка истории
-
-В публикацию включаются исходники, шаблоны, статические ресурсы интерфейса, тесты и настройки установки. Рабочие env-файлы, CSV измерений и прогнозов, логи, базы подписчиков, кэш IDE, скомпилированные прошивки и веса модели исключаются из истории и игнорируются Git. Эти файлы остаются на рабочем сервере; для нового сервера их нужно подготовить отдельно.
-
-Изменённые исходники отдельного MicroTrack сохранены в deploy/microtrack как набор файлов для установки поверх полного Go-проекта. Закрытые резервные копии состояния до очистки находятся вне репозитория и не публикуются.
-
-После публикации очищенной истории старые рабочие копии нужно заменить свежим clone или переносить только проверенные изменения на новую историю. Обычный merge старой ветки может вернуть секреты. GitHub может сохранять старые объекты по SHA, в pull request и в кэше; для их окончательного удаления может потребоваться GitHub Support.
-
-
-## Ротация ключа фото
-
-PHOTO_UPLOAD_TOKEN заменён на независимый случайный ключ с 256 битами энтропии. Одно значение установлено в закрытых runtime.env, /etc/coap-server-photo-upload.env и локальном .photo-upload.env. Flask-служба перезапущена. Проверка рабочего API: старый ключ — HTTP 401, новый ключ с тестовым PNG — HTTP 201. Временная фотография после проверки удалена. Доступ к галерее по ключу загрузки по-прежнему запрещён (HTTP 401).
-
-Отправитель на Raspberry Pi сейчас не работает, поэтому удалённое обновление устройства не требовалось. Для возобновления эксперимента нужно передать на отправитель актуальный ключ из закрытой конфигурации. Значение ключа отсутствует в исходниках и документации.
+For the separate authentication backend, see [the MicroTrack overlay](microtrack/README.md).
