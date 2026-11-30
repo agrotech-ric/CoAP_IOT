@@ -230,29 +230,31 @@
             font-weight: bold;
         }
 
+        /* Temperature Gauge block (item5) - MOVED TO RIGHT */
         .item5 {
-            grid-column: 1 / 2;
+            grid-column: 4 / 5; /* Formerly Light Level's spot */
             grid-row: 2 / 3;
             display: flex;
             justify-content: center;
             align-items: center;
         }
 
-        .item5 .content .placeholder-text {
+        .item5 .content .placeholder-text { /* This was for old placeholder, gauge has .gauge-container */
             margin-top: 15px;
             font-size: clamp(1rem, 2.5vmin, 1.5rem);
             color: #aaa;
         }
 
-        .item5 .content .value-text {
+        .item5 .content .value-text { /* This was for old placeholder */
             margin-top: 10px;
             font-size: clamp(1.4rem, 3.5vmin, 2.2rem);
             font-weight: bold;
             color: #4db8ff;
         }
 
+        /* Light Level block (item8) - MOVED TO LEFT */
         .item8 {
-            grid-column: 4 / 5;
+            grid-column: 1 / 2; /* Formerly Temperature's spot */
             grid-row: 2 / 3;
         }
 
@@ -574,33 +576,34 @@
                 grid-row: 2 / 3;
             }
 
+            /* Temperature Gauge (item5) - new mobile position */
             .item5 {
-                grid-column: 1 / 2;
+                grid-column: 2 / 3; /* Was 1 / 2 */
                 grid-row: 3 / 4;
             }
 
+            /* Light Level (item8) - new mobile position */
             .item8 {
-                grid-column: 2 / 3;
+                grid-column: 1 / 2; /* Was 2 / 3 */
                 grid-row: 3 / 4;
             }
 
-            .item9 {
+            .item9 { /* pH level - remains */
                 grid-column: 1 / 2;
                 grid-row: 4 / 5;
             }
 
-            /* pH new position */
-            .item10 {
+            .item10 { /* Substrate Moisture - remains */
                 grid-column: 2 / 3;
                 grid-row: 4 / 5;
             }
 
-            .item11 {
+            .item11 { /* Humidity - remains */
                 grid-column: 1 / 2;
                 grid-row: 5 / 6;
             }
 
-            .item12 {
+            .item12 { /* Temperature Chart - remains */
                 grid-column: 2 / 3;
                 grid-row: 5 / 6;
             }
@@ -703,12 +706,11 @@
 <div class="grid-container">
     <!-- Ряд 1 -->
     <div class="item1-container">
-        <div class="sub-item">
+                <div class="sub-item">
             <div class="title">Date</div>
             <div class="content">
-                <select name="date-select">
-                    <option>13-May-2025</option>
-                    <option>14-May-2025</option>
+                <select name="date-select" id="dateSelect">
+                    <!-- Опции будут добавлены через JavaScript -->
                 </select>
             </div>
         </div>
@@ -736,20 +738,25 @@
     <div class="grid-item item4">
         <div class="content">
             <img src="{{ url_for('static', filename='clear 1.png') }}" alt="Weather Icon">
-            <span id="weather-status">20°C</span>
+            <div style="display: flex; flex-direction: column; align-items: center;">
+                <span id="weather-status">20°C</span>
+                <span style="font-size: 0.8em; margin-top: 8px; font-weight: normal;">Astana</span>
+            </div>
         </div>
     </div>
 
-    <!-- Ряд 2 -->
+    <!-- Ряд 2 - SWAPPED ITEMS -->
 
-
-    <!-- <div class="grid-item item5">
-        <div class="title">Temperature</div>
+    <!-- Light level (item8) - NOW ON THE LEFT -->
+    <div class="grid-item item8">
+        <div class="title">Light level</div>
         <div class="content">
-            <div class="placeholder-text">Gauge Placeholder</div>
-            <div class="value-text">24°C</div>
+            <span style="white-space: pre-line;" id="light-value">4<br>lm</span>
+            <img  id="lightIndicator" src="{{ url_for('static', filename='on.png') }}" alt="Lightbulb Icon">
         </div>
-    </div> -->
+    </div>
+
+    <!-- Temperature Gauge (item5) - NOW ON THE RIGHT -->
     <div class="grid-item item5">
         <div class="gauge-container">
             <div class="gauge-title">Temperature</div>
@@ -762,13 +769,7 @@
             </div>
         </div>
     </div>
-    <div class="grid-item item8">
-        <div class="title">Light level</div>
-        <div class="content">
-            <span style="white-space: pre-line;" id="light-value">4<br>lm</span>
-            <img  id="lightIndicator" src="{{ url_for('static', filename='on.png') }}" alt="Lightbulb Icon">
-        </div>
-    </div>
+
 
     <!-- Ряд 3 -->
     <!-- === pH Gauge Integration START === -->
@@ -965,13 +966,13 @@
     <!-- Ряд 4 (контейнер для 13, 14, 15) -->
     <div class="bottom-row-container">
         <div class="grid-item">
-            <div class="title">Flow and Level Sensors</div>
+            <div class="title">EC and TDS Sensors</div>
             <div class="content chart-container">
                 <canvas id="flowLevelChart"></canvas>
             </div>
         </div>
         <div class="grid-item">
-            <div class="title">Air Quality</div>
+            <div class="title">CO2 level</div>
             <div class="content chart-container">
                 <canvas id="airQualityChart"></canvas>
             </div>
@@ -986,11 +987,14 @@
 </div>
 
 <footer class="app-footer">
-    Last updated 14.5.2025, 10:02
+    <div class="last-updated" id="lastUpdated">Last Updated: </div>
 </footer>
 
 <script>
     let substrateMoistureChart;
+    let datesPopulated = false;
+    let dataUpdateIntervalId = null; // <--- ДОБАВЛЕНО: для хранения ID интервала
+let currentDisplayMode = 'now'; // <--- ДОБАВЛЕНО: 'now' или 'history'
     // === Chart.js Config and Initialization ===
     const chartColor = '#287E8F';
     const gridColor = 'rgba(255, 255, 255, 0.1)';
@@ -1007,7 +1011,7 @@
             x: {
                 ticks: {color: labelColor, maxRotation: 0, autoSkip: true, maxTicksLimit: 7},
                 grid: {color: gridColor, display: false}
-            }, y: {ticks: {color: labelColor}, grid: {color: gridColor}, beginAtZero: true}
+            }, y: {ticks: {color: labelColor}, grid: {color: gridColor}, beginAtZero: false}
         }
     };
 
@@ -1024,7 +1028,7 @@
                 data: [45, 48, 52, 55, 53, 58],
                 borderColor: chartColor,
                 backgroundColor: 'rgba(40, 126, 143, 0.1)',
-                tension: 0.3,
+                tension: 0.5,
                 fill: true,
                 pointBackgroundColor: chartColor,
                 pointBorderColor: '#fff',
@@ -1036,7 +1040,7 @@
         data: ['18', '19', '20'],         // сюда — data.temperature_data_prediction
         borderColor: 'rgb(255,195,0)',
         backgroundColor: 'rgb(198,150,0)',
-        tension: 0.3,
+        tension: 1,
                 showLine: true,
         pointRadius: 3,
       }]
@@ -1045,10 +1049,20 @@
             ...defaultChartOptions,
             scales: {
                 x: {...defaultChartOptions.scales.x},
-                y: {...defaultChartOptions.scales.y, suggestedMin: 30, suggestedMax: 80}
+                y: {...defaultChartOptions.scales.y, beginAtZero: false, grace: '80%',
+                    title: {
+          display: true,
+          text: '%',       // вот этот '%' будет один раз сбоку
+          align: 'center',
+          padding: { top: 0, bottom: 10 }
+        }
+}
             }
         }
     });
+
+
+    
     const ctxTemperature = document.getElementById('temperatureChart').getContext('2d');
     temperatureChartupdater = new Chart(ctxTemperature, {
         type: 'line',
@@ -1068,7 +1082,7 @@
             },
             {
         label: 'Prediction Temprerature',
-        data: ['18', '19', '20'],         // сюда — data.temperature_data_prediction
+        data: ['18', '19', '20'],
         borderColor: 'rgb(255,195,0)',
         backgroundColor: 'rgb(198,150,0)',
         tension: 0.3,
@@ -1081,24 +1095,26 @@
             ...defaultChartOptions,
             scales: {
                 x: {...defaultChartOptions.scales.x},
-                y: {...defaultChartOptions.scales.y, suggestedMin: 30, suggestedMax: 80}
+                y: {...defaultChartOptions.scales.y, grace: '5%', beginAtZero: false, }
             }
         }
     });
+
+
     const ctxFlowLevel = document.getElementById('flowLevelChart').getContext('2d');
-    new Chart(ctxFlowLevel, {
+    ectcsChartUpdater = new Chart(ctxFlowLevel, {
         type: 'line',
         data: {
             labels: ['Item 1', 'Item 2', 'Item 3', 'Item 4', 'Item 5'],
             datasets: [{
-                label: 'Level',
+                label: 'EC',
                 data: [50, 80, 60, 90, 70],
                 borderColor: chartColor,
                 backgroundColor: 'rgba(40, 126, 143, 0.5)',
                 fill: true,
                 tension: 0.3
             }, {
-                label: 'Flow',
+                label: 'TDS',
                 data: [30, 50, 40, 60, 55],
                 borderColor: '#34aadc',
                 backgroundColor: 'rgba(52, 170, 220, 0.3)',
@@ -1115,8 +1131,10 @@
             scales: {x: {...defaultChartOptions.scales.x}, y: {...defaultChartOptions.scales.y, suggestedMax: 200}}
         }
     });
+
+
     const ctxAirQuality = document.getElementById('airQualityChart').getContext('2d');
-    new Chart(ctxAirQuality, {
+    co2Chartupdater = new Chart(ctxAirQuality, {
         type: 'line',
         data: {
             labels: ['Item 1', 'Item 2', 'Item 3', 'Item 4', 'Item 5'],
@@ -1125,7 +1143,7 @@
                 data: [20, 25, 22, 30, 35],
                 borderColor: chartColor,
                 backgroundColor: 'rgba(40, 126, 143, 0.1)',
-                tension: 0.3,
+                tension: 0.5,
                 fill: false,
                 pointBackgroundColor: chartColor,
                 pointBorderColor: '#fff',
@@ -1135,11 +1153,17 @@
         },
         options: {
             ...defaultChartOptions,
-            scales: {x: {...defaultChartOptions.scales.x}, y: {...defaultChartOptions.scales.y, suggestedMax: 50}}
+            scales: {x: {...defaultChartOptions.scales.x}, y: {...defaultChartOptions.scales.y, suggestedMax: 50,
+                title: {
+          display: true,
+          text: 'ppm',
+          align: 'center',
+          padding: { top: 0, bottom: 10 }
+        }}}
         }
     });
     const ctxWaterQuality = document.getElementById('waterQualityChart').getContext('2d');
-    new Chart(ctxWaterQuality, {
+    waterChartupdater = new Chart(ctxWaterQuality, {
         type: 'line',
         data: {
             labels: ['Item 1', 'Item 2', 'Item 3', 'Item 4', 'Item 5'],
@@ -1177,7 +1201,7 @@
                 categoryPercentage: 0.7
             }]
         },
-        options: {...defaultChartOptions}
+        options: {...defaultChartOptions,}
     });
     // === pH Gauge JavaScript (Copied & Adapted) ===
     const phValueDisplayElement = document.getElementById('phValueDisplay'); // Renamed variable for clarity
@@ -1189,7 +1213,29 @@
         '#544c98', '#5e4393', '#3e2b7a'
     ];
 
+function startRealtimeUpdates() {
+    if (dataUpdateIntervalId) {
+        clearInterval(dataUpdateIntervalId); // Очищаем предыдущий интервал, если есть
+    }
+    console.log("Starting real-time updates...");
+    updateData(); // Первоначальный вызов
+    dataUpdateIntervalId = setInterval(updateData, 5000);
+    currentDisplayMode = 'now';
+    // Убедимся, что 'Now' выбрано в селекте, если мы принудительно запускаем real-time
+    const dateSelectElement = document.getElementById('dateSelect');
+    if (dateSelectElement) {
+        dateSelectElement.value = 'now';
+    }
+}
 
+function stopRealtimeUpdates() {
+    if (dataUpdateIntervalId) {
+        clearInterval(dataUpdateIntervalId);
+        dataUpdateIntervalId = null;
+        console.log("Stopped real-time updates.");
+    }
+    currentDisplayMode = 'history';
+}
     /**
      * Функция для установки и отображения значения pH.
      * @param {number} phValue - Новое значение pH (от 0 до 14).
@@ -1217,7 +1263,7 @@
     }
 
     // Устанавливаем начальное значение pH
-    setPhValueAndDisplay(7.0); // Set initial value for the gauge
+    // setPhValueAndDisplay(5); // Set initial value for the gauge
 
     // --- Optional: Example of updating pH value dynamically ---
     // setTimeout(() => { setPhValueAndDisplay(3.5); }, 3000);
@@ -1355,176 +1401,301 @@
         });
     }
 
-    function updateData() {
-        fetch('/data')
+
+    function updateData(dateString = null) { // Добавляем опциональный параметр dateString
+    let fetchUrl = '/data'; // URL по умолчанию для "Now"
+    let isHistoricalData = false;
+
+    if (dateString && dateString !== 'now') {
+        fetchUrl = `http://10.1.10.144:5000/data_by_date?date=${dateString}`;
+        isHistoricalData = true;
+        console.log(`Fetching historical data for: ${dateString}`);
+    } else {
+        console.log("Fetching real-time data (Now)");
+    }
+
+        fetch(fetchUrl)
+
             .then(response => response.json())
-            .then(data => {
+        .then(data => {
+             // --- НАЧАЛО ИЗМЕНЕНИЙ ДЛЯ СПИСКА ДАТ ---
+            const dateSelectElement = document.getElementById('dateSelect');
+            if (dateSelectElement && !datesPopulated) { // Заполняем только один раз
+                dateSelectElement.innerHTML = ''; // Очищаем предыдущие опции
+
+                // Добавляем опцию "Now" первой
+                const nowOption = document.createElement('option');
+                nowOption.value = 'now';
+                nowOption.textContent = 'Now';
+                dateSelectElement.appendChild(nowOption);
+
+                if (data.history_data && Array.isArray(data.history_data)) { // Убедимся, что history_data существует и является массивом
+                    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+                    data.history_data.forEach(histDateString => {
+                        const dateParts = histDateString.split('-');
+                        const year = parseInt(dateParts[0]);
+                        const monthIndex = parseInt(dateParts[1]) - 1;
+                        const day = parseInt(dateParts[2]);
+                        const dateObj = new Date(year, monthIndex, day);
+                        const displayDay = dateObj.getDate();
+                        const displayMonth = monthNames[dateObj.getMonth()];
+                        const displayYear = dateObj.getFullYear();
+                        const formattedDate = `${displayDay}-${displayMonth}-${displayYear}`;
+                        const option = document.createElement('option');
+                        option.value = histDateString;
+                        option.textContent = formattedDate;
+                        dateSelectElement.appendChild(option);
+                    });
+                }
+                datesPopulated = true; // Устанавливаем флаг, что даты загружены
+
+                // Устанавливаем "Now" по умолчанию выбранным
+                dateSelectElement.value = 'now';
+
+                // Добавляем слушатель событий на изменение выбора даты
+                dateSelectElement.addEventListener('change', function() {
+                    const selectedValue = this.value;
+                    if (selectedValue === 'now') {
+                        currentDisplayMode = 'now';
+                        startRealtimeUpdates(); // Запускаем автообновление
+                    } else {
+                        currentDisplayMode = 'history';
+                        stopRealtimeUpdates(); // Останавливаем автообновление
+                        updateData(selectedValue); // Загружаем данные для выбранной даты
+                    }
+                });
+            }
+
                 setTemperature(data.air_temperature.toFixed(1));
-                // gaugeValueText.textContent = `${data.air_temperature.toFixed(1)}°C`;
-                lightValueText.textContent = `${Math.round(data.light_level)}\nlm`;
+            lightValueText.textContent = `${Math.round(data.light_level)}\nlm`;
+            if (substrateMoistureChart && data.soil1 !== undefined) {
                 substrateMoistureChart.data.datasets[0].data = [
                     data.soil1, data.soil2, data.soil3, data.soil4, data.soil5
                 ];
                 substrateMoistureChart.update();
-                weatherValueText.textContent = `${data.weather_temp}°C`
-                if (temperatureChartupdater) {
-                        // Clear existing data
-                        temperatureChartupdater.data.labels = [];
-  temperatureChartupdater.data.datasets.forEach(ds => ds.data = []);
-                        // Add new data points
+            }
+            // Исправлено отображение погоды
+            weatherValueText.textContent = data.weather_temp !== null ? `${data.weather_temp}°C` : 'N/A';
+
+                if (temperatureChartupdater) { // Убрал data.temperature_data из условия, проверим ниже
+                    temperatureChartupdater.data.labels = [];
+                    temperatureChartupdater.data.datasets.forEach(ds => ds.data = []);
+
+                    if (data.temperature_data && Array.isArray(data.temperature_data)) {
                         data.temperature_data.forEach(point => {
-    const time = new Date(point.timestamp)
-                   .toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
-    temperatureChartupdater.data.labels.push(time);
+                            const time = new Date(point.timestamp)
+                                .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+                            temperatureChartupdater.data.labels.push(time);
+                            temperatureChartupdater.data.datasets[0].data.push(point.air_temperature);
+                            if (temperatureChartupdater.data.datasets[1]) {
+                               temperatureChartupdater.data.datasets[1].data.push(null);
+                            }
+                        });
+                    }
 
-    // реальная серия
-    temperatureChartupdater.data.datasets[0].data.push(point.air_temperature);
-    // в прогнозе пока пусто
-    temperatureChartupdater.data.datasets[1].data.push(null);
-  });
+                    // ИСПРАВЛЕНИЕ ЗДЕСЬ: Проверка на null и Array.isArray
+                    if (data.temperature_data_prediction && Array.isArray(data.temperature_data_prediction)) {
                         data.temperature_data_prediction.forEach(point => {
-    const time = new Date(point.timestamp)
-                   .toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
-    temperatureChartupdater.data.labels.push(time);
-
-    // у реальных данных нет значений на этой части
-    temperatureChartupdater.data.datasets[0].data.push(null);
-    // а в прогнозе кладём значение (замените .predicted_temperature на реальное имя поля)
-    temperatureChartupdater.data.datasets[1].data.push(point.forecast_temperature);
-  });
-
-                        temperatureChartupdater.update();
-                    }
-                else {
-                        const ctx = document.getElementById('temperatureChart').getContext('2d');
-                        temperatureChartupdater = new Chart(ctx, {
-                            type: 'line',
-                            data: {
-                                labels: data.temperature_data.map(point => {
-                                    const date = new Date(point.timestamp);
-                                    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                                }),
-                                datasets: [{
-                                    label: 'Real Temperature',
-                                    data: data.temperature_data.map(point => point.air_temperature),
-                                    borderColor: 'rgba(75, 192, 192, 1)',
-                                    borderWidth: 1,
-                                    fill: false
-                                },
-                                {
-                                    label: 'Prediction Temperature',
-                                    data: [],         // сюда — data.temperature_data_prediction
-                                    borderColor: 'rgba(255, 99, 132, 1)',
-                                    backgroundColor: 'rgba(255, 99, 132, 0.2)',
-                                    borderDash: [5, 5],
-                                    tension: 0.3,
-                                    showLine: true,
-                                    pointRadius: 3,
-                                  }]
-                            },
-                            options: {
-                                spanGaps: true,
-                                scales: {
-                                    y: {
-                                        beginAtZero: false,
-                                        min: 10,
-                                        ticks: {
-                                            color: '#e0e0e0'
-                                        }
-                                    },
-                                    x: {
-                                        ticks: {
-                                            color: '#e0e0e0'
-                                        }
-                                    }
-                                },
-                                plugins: {
-                                    legend: {
-                                        labels: {
-                                            color: '#e0e0e0'
-                                        }
-                                    }
-                                }
-                            }
+                            const time = new Date(point.timestamp)
+                                .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+                            temperatureChartupdater.data.labels.push(time);
+                            temperatureChartupdater.data.datasets[0].data.push(null);
+                            temperatureChartupdater.data.datasets[1].data.push(point.forecast_temperature);
                         });
                     }
-                if (humisityChartupdater) {
-                        // Clear existing data
-                        humisityChartupdater.data.labels = [];
-  humisityChartupdater.data.datasets.forEach(ds => ds.data = []);
-console.log('Data:', data);
+                    temperatureChartupdater.update();
+                } else { // Этот блок вызывается, если temperatureChartupdater еще не создан
+                    const ctx = document.getElementById('temperatureChart').getContext('2d');
+                    temperatureChartupdater = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: (data.temperature_data && Array.isArray(data.temperature_data)) ? data.temperature_data.map(point => {
+                                const date = new Date(point.timestamp);
+                                return date.toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    second: '2-digit'
+                                });
+                            }) : [],
+                            datasets: [{
+                                label: 'Real Temperature',
+                                data: (data.temperature_data && Array.isArray(data.temperature_data)) ? data.temperature_data.map(point => point.air_temperature) : [],
+                                borderColor: 'rgba(75, 192, 192, 1)',
+                                borderWidth: 1,
+                                fill: false
+                            },
+                            {
+                                label: 'Prediction Temperature',
+                                data: (data.temperature_data_prediction && Array.isArray(data.temperature_data_prediction)) ? data.temperature_data_prediction.map(p => p.forecast_temperature) : [], // Добавлено начальное заполнение, если есть
+                                borderColor: 'rgba(255, 99, 132, 1)',
+                                backgroundColor: 'rgba(255, 99, 132, 0.2)',
+                                borderDash: [5, 5],
+                                tension: 0.3,
+                                showLine: true,
+                                pointRadius: 3,
+                            }]
+                        },
+                        options: { /* ... ваши опции ... */ }
+                    });
+                }
+
+                if (humisityChartupdater) { // Убрал data.humidity_data из условия, проверим ниже
+                    humisityChartupdater.data.labels = [];
+                    humisityChartupdater.data.datasets.forEach(ds => ds.data = []);
+
+                    if (data.humidity_data && Array.isArray(data.humidity_data)) {
                         data.humidity_data.forEach(point => {
-    const time = new Date(point.timestamp)
-      .toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
-    humisityChartupdater.data.labels.push(time);
-    humisityChartupdater.data.datasets[0].data.push(point.air_humidity);
-    // в прогнозе пусто
-    humisityChartupdater.data.datasets[1].data.push(null);
-  });
-                        data.humidity_data_prediction.forEach(point => {
-    const time = new Date(point.timestamp)
-      .toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
-    humisityChartupdater.data.labels.push(time);
-    // в реальных данных — null
-    humisityChartupdater.data.datasets[0].data.push(null);
-    // кладём прогнозное значение (замените на своё поле, например point.predicted_humidity)
-    humisityChartupdater.data.datasets[1].data.push(point.forecast_humidity);
-  });
-
-                        humisityChartupdater.update();
+                            const time = new Date(point.timestamp)
+                                .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+                            humisityChartupdater.data.labels.push(time);
+                            humisityChartupdater.data.datasets[0].data.push(point.air_humidity);
+                            if (humisityChartupdater.data.datasets[1]) {
+                                humisityChartupdater.data.datasets[1].data.push(null);
+                            }
+                        });
                     }
-                else {
-                        const ctx = document.getElementById('humidityChart').getContext('2d');
-                        humisityChartupdater = new Chart(ctx, {
-                            type: 'line',
-                            data: {
-                                labels: data.humidity_data.map(point => {
-                                    const date = new Date(point.timestamp);
-                                    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                                }),
-                                datasets: [{
-                                    label: 'Humidity',
-                                    data: data.humidity_data.map(point => point.air_humidity),
-                                    borderColor: 'rgba(75, 192, 192, 1)',
-                                    borderWidth: 1,
-                                    fill: false
-                                }]
+
+                    // ИСПРАВЛЕНИЕ ЗДЕСЬ: Проверка на null и Array.isArray
+                    if (data.humidity_data_prediction && Array.isArray(data.humidity_data_prediction)) {
+                        data.humidity_data_prediction.forEach(point => {
+                            const time = new Date(point.timestamp)
+                                .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+                            humisityChartupdater.data.labels.push(time);
+                            humisityChartupdater.data.datasets[0].data.push(null);
+                            humisityChartupdater.data.datasets[1].data.push(point.forecast_humidity);
+                        });
+                    }
+                    humisityChartupdater.update();
+                } else { // Этот блок вызывается, если humisityChartupdater еще не создан
+                    const ctx = document.getElementById('humidityChart').getContext('2d');
+                    humisityChartupdater = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: (data.humidity_data && Array.isArray(data.humidity_data)) ? data.humidity_data.map(point => {
+                                const date = new Date(point.timestamp);
+                                return date.toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    second: '2-digit'
+                                });
+                            }) : [],
+                            datasets: [{ // Обратите внимание, что оригинальный код инициализации создавал 2 датасета. Этот блок else создавал только 1.
+                                label: 'Humidity', // или 'Humidity %' как в глобальной инициализации
+                                data: (data.humidity_data && Array.isArray(data.humidity_data)) ? data.humidity_data.map(point => point.air_humidity) : [],
+                                borderColor: chartColor, // Используйте chartColor или 'rgba(75, 192, 192, 1)'
+                                tension: 0.5, // из глобальной инициализации
+                                fill: true, // из глобальной инициализации
+                                // ... другие свойства из глобальной инициализации dataset[0]
                             },
-                            options: {
-                                scales: {
-                                    y: {
-                                        beginAtZero: false,
-                                        min: 10,
-                                        ticks: {
-                                            color: '#e0e0e0'
-                                        }
-                                    },
-                                    x: {
-                                        ticks: {
-                                            color: '#e0e0e0'
-                                        }
-                                    }
-                                },
-                                plugins: {
-                                    legend: {
-                                        labels: {
-                                            color: '#e0e0e0'
-                                        }
+                            {
+                                label: 'Prediction Humidity', // из глобальной инициализации
+                                data: (data.humidity_data_prediction && Array.isArray(data.humidity_data_prediction)) ? data.humidity_data_prediction.map(p => p.forecast_humidity) : [], // Добавлено начальное заполнение
+                                borderColor: 'rgb(255,195,0)', // из глобальной инициализации
+                                // ... другие свойства из глобальной инициализации dataset[1]
+                            }]
+                        },
+                        options: { /* ... ваши опции, желательно идентичные глобальной инициализации ... */ }
+                    });
+                }
+
+                if (co2Chartupdater) {
+                    co2Chartupdater.data.labels = [];
+                    if (co2Chartupdater.data.datasets && co2Chartupdater.data.datasets.length > 0) {
+                        co2Chartupdater.data.datasets[0].data = [];
+                    }
+
+                    if (data.co2_data && Array.isArray(data.co2_data)) { // Добавлена проверка Array.isArray
+                        data.co2_data.forEach(point => {
+                            const time = new Date(point.timestamp)
+                                .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+                            co2Chartupdater.data.labels.push(time);
+                            co2Chartupdater.data.datasets[0].data.push(point.co2);
+                        });
+                    }
+                    co2Chartupdater.update();
+                }
+
+                if (ectcsChartUpdater) {
+                    ectcsChartUpdater.data.labels = [];
+                    if (ectcsChartUpdater.data.datasets && ectcsChartUpdater.data.datasets.length >= 2) {
+                        ectcsChartUpdater.data.datasets[0].data = [];
+                        ectcsChartUpdater.data.datasets[1].data = [];
+                    } else {
+                        console.error("Ошибка: Датасеты для графика EC/TDS не найдены или их меньше двух!");
+                        // return; // Можно раскомментировать, если это критично
+                    }
+
+                    if (data.ec_data && Array.isArray(data.ec_data)) { // Добавлена проверка Array.isArray
+                        data.ec_data.forEach((ec_point, index) => {
+                            const time = new Date(ec_point.timestamp)
+                                .toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+                            ectcsChartUpdater.data.labels.push(time);
+
+                            if (typeof ec_point.ec !== 'undefined') {
+                                ectcsChartUpdater.data.datasets[0].data.push(ec_point.ec);
+                            } else {
+                                ectcsChartUpdater.data.datasets[0].data.push(null);
+                                console.warn(`Отсутствует значение 'ec' в ec_data по индексу ${index}`);
+                            }
+
+                            // Добавлена проверка Array.isArray для data.tds_data
+                            if (data.tds_data && Array.isArray(data.tds_data) && data.tds_data[index] && typeof data.tds_data[index].tds !== 'undefined') {
+                                ectcsChartUpdater.data.datasets[1].data.push(data.tds_data[index].tds);
+                            } else {
+                                ectcsChartUpdater.data.datasets[1].data.push(null);
+                                if (index === 0) { // Логируем предупреждение только один раз
+                                    if (!data.tds_data || !Array.isArray(data.tds_data)) {
+                                        console.warn("Массив tds_data отсутствует или не является массивом. Данные TDS не будут отображены.");
+                                    } else if (data.tds_data.length !== data.ec_data.length) {
+                                        console.warn("Массивы ec_data и tds_data имеют разную длину. Данные TDS могут отображаться некорректно.");
+                                    } else if (data.tds_data[index] && typeof data.tds_data[index].tds === 'undefined') {
+                                        console.warn(`Отсутствует значение 'tds' в tds_data по индексу ${index} (и возможно в других).`);
                                     }
                                 }
                             }
                         });
+                    } else {
+                        console.log("Нет данных (ec_data пуст или не массив) для обновления графика EC/TDS.");
                     }
+                    ectcsChartUpdater.update();
+                }
+
+//
+//                 if (waterChartupdater) {
+//     waterChartupdater.data.labels = [];
+//     if (waterChartupdater.data.datasets && waterChartupdater.data.datasets.length > 0) {
+//         waterChartupdater.data.datasets[0].data = [];
+//     }
+//
+//     data.turbidity_data.forEach(point => {
+//         const time = new Date(point.timestamp)
+//             .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+//         waterChartupdater.data.labels.push(time);
+//         waterChartupdater.data.datasets[0].data.push(point.turbidity);
+//     });
+//
+//     waterChartupdater.update();
+// }
+
+
             const lightIndicator = document.getElementById('lightIndicator');
                     lightIndicator.src = data.light_level < 1
                         ? "{{ url_for('static', filename='off.png') }}"
-                        : "{{ url_for('static', filename='on.png') }}";}
-            )
-            .catch(error => console.error('Error fetching data:', error));
+                        : "{{ url_for('static', filename='on.png') }}";
+
+            setPhValueAndDisplay(data.ph_level);
+        })
+        .catch(error => console.error('Error fetching data:', error));
+
+    const lastUpdated = document.getElementById('lastUpdated');
+    const now = new Date();
+    lastUpdated.innerText = 'Last Updated: ' + now.toLocaleString();
     }
 
     updateData();
-    setInterval(updateData, 5000);
+    // setInterval(updateData, 5000);
 </script>
 <div class="invisible-big-button"></div>
 <style>
@@ -1577,6 +1748,7 @@ document.addEventListener('DOMContentLoaded', () => {
       link.classList.add('active');
     }
   });
+  startRealtimeUpdates();
 });
 
 </script>

@@ -14,11 +14,11 @@ app = Flask(__name__)
 
 data_folder = 'box_data'
 # Ожидаемые устройства (ESP32)
-EXPECTED_DEVICES = ["esp1", "esp2"]
+EXPECTED_DEVICES = ["esp1"]
 
 # Буфер для хранения временных данных от ESP
-sensor_data_buffer = {}
-buffer_lock = threading.Lock()  # Блокировка для работы с буфером
+# sensor_data_buffer = {}
+# buffer_lock = threading.Lock()  # Блокировка для работы с буфером
 
 lat = 51.09103211521735
 lon = 71.41825457825051
@@ -45,12 +45,18 @@ else:
 
 # Убедитесь, что папка существует
 os.makedirs('box_data', exist_ok=True)
-# Заголовки для CSV-файла 23-25
+# Заголовки для CSV-файла
 CSV_HEADERS = [
-    "timestamp", "device",
+    "timestamp", "device_id",  # Изменено "device" на "device_id" для соответствия
     "soil1", "soil2", "soil3", "soil4", "soil5",
-    "water_temperature", "air_temperature", "air_humidity", "light_level"
+    "ph_level", "ec", "tds", "turbidity", "co2",
+    "air_temperature",
+    "air_humidity",
+    "water_temperature",
+    "light_level"
 ]
+
+
 CORS(app, resources={r"/api/*": {"origins": "*"}})
 
 @app.route('/api/<path:path>', methods=['OPTIONS', 'GET', 'POST', 'PUT', 'DELETE'])
@@ -83,61 +89,58 @@ def proxy(path):
 
 @app.route('/sensor/data', methods=['POST'])
 def receive_sensor_data():
-    global sensor_data_buffer
-
     try:
         data = request.json  # Получаем JSON
-        print(data)
+        print(f"Получены данные: {data}") # Добавлено для отладки
         if not data or "device_id" not in data:
-            return jsonify({"error": "Invalid request"}), 400
+            return jsonify({"error": "Invalid request format or missing device_id"}), 400
 
         device_id = data["device_id"]
-        if device_id not in EXPECTED_DEVICES:
-            return jsonify({"error": "Unknown device"}), 400
+        if device_id not in EXPECTED_DEVICES: # Проверка, что устройство ожидаемое
+            return jsonify({"error": f"Unknown device: {device_id}"}), 400
 
-        # Записываем данные в буфер
-        with buffer_lock:
-            sensor_data_buffer[device_id] = data
+        # Данные обрабатываются немедленно, буфер и блокировка не нужны
 
-        # Проверяем, есть ли данные от обоих ESP
-        with buffer_lock:
-            if all(device in sensor_data_buffer for device in EXPECTED_DEVICES):
-                # Объединяем данные
-                timestamp = datetime.datetime.now().isoformat()
-                esp1_data = sensor_data_buffer.get("esp1", {})
-                esp2_data = sensor_data_buffer.get("esp2", {})
+        timestamp = datetime.datetime.now().isoformat()
 
-                # Формируем строку CSV (если данных нет — ставим пустое значение)
-                row = [
-                    timestamp, "both_devices",
-                    esp1_data.get("soil1", ""), esp1_data.get("soil2", ""), esp1_data.get("soil3", ""),
-                    esp1_data.get("soil4", ""), esp1_data.get("soil5", ""),
-                    esp2_data.get("water_temperature", ""), esp2_data.get("air_temperature", ""),
-                    esp2_data.get("air_humidity", ""), esp2_data.get("light_level", "")
-                ]
+        # Формируем строку CSV напрямую из полученных данных
+        # Порядок должен соответствовать CSV_HEADERS
+        row = [
+            timestamp,
+            data.get("device_id", ""),
+            data.get("soil1", ""),
+            data.get("soil2", ""),
+            data.get("soil3", ""),
+            data.get("soil4", ""),
+            data.get("soil5", ""),
+            data.get("ph_level", ""),
+            data.get("ec", ""),
+            data.get("tds", ""),
+            data.get("turbidity", ""),
+            data.get("co2", ""),
+            data.get("temperature", ""),  # Будет записано в столбец 'air_temperature'
+            data.get("humidity", ""),     # Будет записано в столбец 'air_humidity'
+            "",  # Пустое значение для 'water_temperature'
+            data.get("light_level", "")   # Пустое значение для 'light_level'
+        ]
 
-                # Определяем имя файла на основе текущей даты
-                current_date = datetime.datetime.now().strftime("%Y-%m-%d")
-                csv_filename = f'box_data/{current_date}.csv'
+        current_date = datetime.datetime.now().strftime("%Y-%m-%d")
+        csv_filename = f'box_data/{current_date}.csv'
 
-                # Проверяем, существует ли файл, и записываем заголовки, если нет
-                file_exists = os.path.isfile(csv_filename)
+        file_exists = os.path.isfile(csv_filename)
 
-                with open(csv_filename, 'a', newline='') as csvfile:
-                    writer = csv.writer(csvfile)
-                    if not file_exists:
-                        writer.writerow(CSV_HEADERS)
-                    writer.writerow(row)
+        with open(csv_filename, 'a', newline='') as csvfile:
+            writer = csv.writer(csvfile)
+            if not file_exists:
+                writer.writerow(CSV_HEADERS)
+            writer.writerow(row)
 
-                print(f"Записаны данные: {row}")
+        print(f"Записаны данные в {csv_filename}: {row}")
 
-                # Очищаем буфер
-                sensor_data_buffer.clear()
-
-        return jsonify({"message": "Data stored"}), 201
+        return jsonify({"message": "Data stored successfully"}), 201
 
     except Exception as e:
-        print(f"Ошибка: {e}")
+        print(f"Ошибка при обработке данных датчика: {e}")
         return jsonify({"error": "Failed to process request"}), 500
 @app.route('/update', methods=['GET'])
 def check_update():
@@ -154,7 +157,7 @@ def check_update():
 @app.route('/firmware1', methods=['GET'])
 def get_firmware1():
     # Укажите путь к файлу прошивки
-    firmware_path = "/home/iot/Desktop/CoAP_IOT/Soil_ESP32_5_sens.ino.bin"
+    firmware_path = "/home/iot/Desktop/CoAP_IOT/BlackBox.ino.bin"
 
     try:
         # Отправляем файл клиенту
@@ -192,6 +195,7 @@ def new_dashboard():
 
 @app.route('/data')
 def get_data():
+    data_folder = 'box_data'
     response_weather = requests.get(url)
 
     if response_weather.status_code == 200:
@@ -201,7 +205,7 @@ def get_data():
     current_date = datetime.datetime.now().strftime("%Y-%m-%d")
     csv_filename = f'{data_folder}/{current_date}.csv'
 
-    csv_filename = f'2025-04-11.csv'
+    # csv_filename = f'2025-04-11.csv'
 
     if not os.path.isfile(csv_filename):
         return jsonify({"error": "No data available"}), 404
@@ -229,11 +233,18 @@ def get_data():
     #             })
     #         last_row = row
 
+    fifteen_minutes_ago = datetime.datetime.now() - datetime.timedelta(minutes=5)
+
+    co2_data = []
+    last_row = None
+
+
+
 
 
     with open(csv_filename, 'r') as csvfile:
         reader = csv.DictReader(csvfile)
-        last_rows = deque(reader, maxlen=20)
+        last_rows = deque(reader, maxlen=10)
     humidity_data = [
         {
             "timestamp": row["timestamp"],
@@ -246,6 +257,36 @@ def get_data():
         {
             "timestamp": row["timestamp"],
             "air_temperature": float(row["air_temperature"]) if row["air_temperature"] else 0
+        }
+        for row in last_rows
+    ]
+
+    co2_data = [
+        {
+            "timestamp": row["timestamp"],
+            "co2": float(row["co2"]) if row["co2"] else 0
+        }
+        for row in last_rows
+    ]
+
+    turbidity_data = [
+        {
+            "timestamp": row["timestamp"],
+            "turbidity": float(row["turbidity"]) if row["turbidity"] else 0
+        }
+        for row in last_rows
+    ]
+    ec_data = [
+        {
+            "timestamp": row["timestamp"],
+            "ec": float(row["ec"]) if row["ec"] else 0
+        }
+        for row in last_rows
+    ]
+    tds_data = [
+        {
+            "timestamp": row["timestamp"],
+            "tds": float(row["tds"]) if row["tds"] else 0
         }
         for row in last_rows
     ]
@@ -336,27 +377,237 @@ def get_data():
                 if len(forecast_data_hum) >= 10:
                     break
 
+    max_dates = 10  # например, возвращаем 5 самых свежих дат из папки box_data
+    # -------------------------------
 
-
+    # Собираем список CSV-файлов из папки box_data
+    box_data_folder = 'box_data'
+    available_dates = []
+    if os.path.isdir(box_data_folder):
+        for fname in os.listdir(box_data_folder):
+            if fname.lower().endswith('.csv'):
+                date_part = fname[:-4]  # отбросить ".csv"
+                try:
+                    # Убедиться, что имя файла — это YYYY-MM-DD
+                    datetime.datetime.strptime(date_part, '%Y-%m-%d')
+                    available_dates.append(date_part)
+                except ValueError:
+                    continue
+        # Сортируем по убыванию (чтобы первыми шли самые новые)
+        available_dates.sort(reverse=True)
+        # Теперь делаем срез по нужному количеству
+        available_dates = available_dates[:max_dates]
+    else:
+        available_dates = []
     data = {
         "soil1": float(last_row["soil1"]) if last_row["soil1"] else 0,
         "soil2": float(last_row["soil2"]) if last_row["soil2"] else 0,
         "soil3": float(last_row["soil3"]) if last_row["soil3"] else 0,
         "soil4": float(last_row["soil4"]) if last_row["soil4"] else 0,
         "soil5": float(last_row["soil5"]) if last_row["soil5"] else 0,
+        "ph_level": float(last_row["ph_level"]) if last_row["ph_level"] else 0,
+        "ec": float(last_row["ec"]) if last_row["ec"] else 0,
+        "tds": float(last_row["tds"]) if last_row["tds"] else 0,
+        "turbidity": float(last_row["turbidity"]) if last_row["turbidity"] else 0,
+        "co2": float(last_row["co2"]) if last_row["co2"] else 0,
         "air_temperature": float(last_row["air_temperature"]) if last_row["air_temperature"] else 0,
         "air_humidity": float(last_row["air_humidity"]) if last_row["air_humidity"] else 0,
         "light_level": float(last_row["light_level"]) if last_row["light_level"] else 0,
+        "water_temperature": float(last_row["water_temperature"]) if last_row["water_temperature"] else 0,
         "humidity_data": humidity_data,
         "temperature_data": temperature_data,
+        "co2_data": co2_data,
+        "turbidity_data": turbidity_data,
+        "ec_data": ec_data,
+        "tds_data": tds_data,
         "weather_temp": current.get("temperature"),
         "temperature_data_prediction": forecast_data_temp,
-        "humidity_data_prediction": forecast_data_hum
+        "humidity_data_prediction": forecast_data_hum,
+        "history_data": available_dates
     }
 
     return jsonify(data)
 
+@app.route('/data_by_date')
+def data_by_date():
+    # Получаем параметр date в формате YYYY-MM-DD
+    date_str = request.args.get('date')
+    if not date_str:
+        return jsonify({"error": "Параметр 'date' обязателен (формат YYYY-MM-DD)"}), 400
 
+    # Проверяем корректность формата даты
+    try:
+        datetime.datetime.strptime(date_str, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({"error": f"Неверный формат даты: {date_str}. Ожидается YYYY-MM-DD."}), 400
+
+    # Формируем имя CSV-файла для запрошенной даты
+    csv_filename = os.path.join(data_folder, f'{date_str}.csv')
+    if not os.path.isfile(csv_filename):
+        return jsonify({"error": f"Нет данных за дату {date_str}"}), 404
+
+    # Попытаемся получить текущую погоду (по аналогии с /data)
+    # weather_url = 'ВАШ_URL_ПОГОДЫ'  # замените на реальный URL
+    # response_weather = requests.get(weather_url)
+    # if response_weather.status_code == 200:
+    #     weather_json = response_weather.json()
+    #     current_weather = weather_json.get("current_weather", {})
+    # else:
+    current_weather = {}
+
+    # Читаем все строки CSV-файла, чтобы посчитать средние значения и выполнить сэмплинг
+    with open(csv_filename, 'r', newline='') as csvfile:
+        reader = csv.DictReader(csvfile)
+        all_rows = list(reader)
+
+    if not all_rows:
+        return jsonify({"error": "Файл пустой или некорректный формат"}), 404
+
+    # Функция безопасного преобразования в float
+    def safe_float(val):
+        try:
+            return float(val)
+        except (ValueError, TypeError):
+            return 0.0
+
+    # Считаем средние для soil1...soil5, ph_level, air_temperature, air_humidity, light_level
+    fields_to_average = [
+        "soil1", "soil2", "soil3", "soil4", "soil5",
+        "ph_level", "air_temperature", "air_humidity", "light_level"
+    ]
+    sums = {field: 0.0 for field in fields_to_average}
+    count = len(all_rows)
+
+    for row in all_rows:
+        for field in fields_to_average:
+            sums[field] += safe_float(row.get(field, 0))
+
+    averages = {field: (sums[field] / count) for field in fields_to_average}
+
+    # Вместо последних 10 строк: делаем выборку из 10 строк с равным шагом
+    N = len(all_rows)
+    step = max(1, N // 10)  # шаг по количеству строк
+    sampled_rows = []
+    for i in range(10):
+        idx = i * step
+        if idx >= N:
+            idx = N - 1
+        sampled_rows.append(all_rows[idx])
+
+    # Собираем time-series данные из sampled_rows
+    humidity_data = [
+        {
+            "timestamp": row["timestamp"],
+            "air_humidity": safe_float(row.get("air_humidity", 0))
+        }
+        for row in sampled_rows
+    ]
+
+    temperature_data = [
+        {
+            "timestamp": row["timestamp"],
+            "air_temperature": safe_float(row.get("air_temperature", 0))
+        }
+        for row in sampled_rows
+    ]
+
+    co2_data = [
+        {
+            "timestamp": row["timestamp"],
+            "co2": safe_float(row.get("co2", 0))
+        }
+        for row in sampled_rows
+    ]
+
+    turbidity_data = [
+        {
+            "timestamp": row["timestamp"],
+            "turbidity": safe_float(row.get("turbidity", 0))
+        }
+        for row in sampled_rows
+    ]
+
+    ec_data = [
+        {
+            "timestamp": row["timestamp"],
+            "ec": safe_float(row.get("ec", 0))
+        }
+        for row in sampled_rows
+    ]
+
+    tds_data = [
+        {
+            "timestamp": row["timestamp"],
+            "tds": safe_float(row.get("tds", 0))
+        }
+        for row in sampled_rows
+    ]
+
+    # Последняя строка для окончательных значений co2, turbidity, ec и tds
+    last_row = all_rows[-1]
+
+    max_dates = 5  # например, возвращаем 5 самых свежих дат из папки box_data
+    # -------------------------------
+
+    # Собираем список CSV-файлов из папки box_data
+    box_data_folder = 'box_data'
+    available_dates = []
+    if os.path.isdir(box_data_folder):
+        for fname in os.listdir(box_data_folder):
+            if fname.lower().endswith('.csv'):
+                date_part = fname[:-4]  # отбросить ".csv"
+                try:
+                    # Убедиться, что имя файла — это YYYY-MM-DD
+                    datetime.datetime.strptime(date_part, '%Y-%m-%d')
+                    available_dates.append(date_part)
+                except ValueError:
+                    continue
+        # Сортируем по убыванию (чтобы первыми шли самые новые)
+        available_dates.sort(reverse=True)
+        # Теперь делаем срез по нужному количеству
+        available_dates = available_dates[:max_dates]
+    else:
+        available_dates = []
+
+    # Формируем итоговый JSON-ответ
+    result = {
+        # Средние значения для указанных полей
+        "soil1": averages["soil1"],
+        "soil2": averages["soil2"],
+        "soil3": averages["soil3"],
+        "soil4": averages["soil4"],
+        "soil5": averages["soil5"],
+        "ph_level": averages["ph_level"],
+        "air_temperature": averages["air_temperature"],
+        "air_humidity": averages["air_humidity"],
+        "light_level": averages["light_level"],
+
+        # Последние значения для остальных полей (берём из последней строки)
+        "co2": safe_float(last_row.get("co2", 0)),
+        "turbidity": safe_float(last_row.get("turbidity", 0)),
+        "ec": safe_float(last_row.get("ec", 0)),
+        "tds": safe_float(last_row.get("tds", 0)),
+
+        # Time-series данные (сэмплированные 10 точек)
+        "humidity_data": humidity_data,
+        "temperature_data": temperature_data,
+        "co2_data": co2_data,
+        "turbidity_data": turbidity_data,
+        "ec_data": ec_data,
+        "tds_data": tds_data,
+
+        # Текущая температура (если API вернуло)
+        "weather_temp": current_weather.get("temperature"),
+
+        # Прогнозные данные заменяем на None (null в JSON)
+        "temperature_data_prediction": None,
+        "humidity_data_prediction": None,
+
+        # История доступных дат (последние 5)
+        "history_data": available_dates
+    }
+
+    return jsonify(result), 200
 @app.route('/monitor')
 def monitor():
     current_date = datetime.datetime.now().strftime("%Y-%m-%d")
@@ -413,4 +664,10 @@ def journal_history():
     return render_template('journal_history.html')
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    is_debug_mode = os.environ.get("FLASK_ENV") == "development"
+    if is_debug_mode:
+        print("--- Запуск Flask в режиме ОТЛАДКИ (DEBUG) ---")
+        app.run(host='0.0.0.0', port=5000, debug=True)
+    else:
+
+        print("--- Скрипт готов для запуска через WSGI-сервер (Gunicorn) ---")
