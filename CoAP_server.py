@@ -375,7 +375,7 @@ def dashboard():
 
 @app.route('/dashboard-new')
 def new_dashboard():
-    return render_template('new_dashboard.html')
+    return render_template('new_dashboard(stream).html')
 
 
 @app.route('/data')

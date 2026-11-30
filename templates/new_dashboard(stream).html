@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <style>
         html {
             height: 100%;
@@ -950,7 +951,7 @@
     <nav class="side-nav">
       <ul>
         <li><a href="/dashboard-new">Dashboard</a></li>
-        <li><a href="/history">Manage</a></li>
+        <li><a href="/login">Manage</a></li>
       </ul>
     </nav>
   </div>
@@ -1678,45 +1679,87 @@ function stopRealtimeUpdates() {
     setTemperature(currentTemperature);
 
 
-    // === Video Switching Logic (Iframe Implementation) ===
+// === Video Switching Logic ===
 const cameraSelect = document.getElementById('cameraSelect');
 const streamContainer = document.getElementById('cameraStreamContainer');
 
-// Карта значений выпадающего списка на ID камер в URL
-const cameraStreamSources = {
-    'cam1': 'http://10.1.10.144:8889/cam1',
-    'cam2': 'http://10.1.10.144:8889/cam2'
+const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+
+const cameraPaths = {
+    'cam1': 'cam1_ai',
+    'cam2': 'cam1'
 };
 
-/**
- * Функция для загрузки стрима с камеры в контейнер.
- * @param {string} camId - ID камеры ('cam1' или 'cam2').
- */
 function loadCameraStream(camId) {
-    if (!streamContainer || !cameraStreamSources[camId]) {
-        console.error('Stream container or source for ' + camId + ' not found.');
-        return;
-    }
-
-    console.log(`Loading stream for: ${camId}`);
-
-    // Очищаем контейнер перед добавлением новых элементов
+    // alert('isMobile = ' + isMobile + ', camId = ' + camId);
+    if (!streamContainer) return;
     streamContainer.innerHTML = '';
 
-    // 1. Создаем и настраиваем iframe
-    const iframe = document.createElement('iframe');
-    iframe.src = cameraStreamSources[camId];
-    iframe.setAttribute('frameborder', '0');
-    iframe.setAttribute('allow', 'autoplay; camera; microphone');
-    iframe.setAttribute('allowfullscreen', '');
+    const path = cameraPaths[camId];
+    if (!path) return;
 
-    // 2. Создаем прозрачный оверлей
-    const overlay = document.createElement('div');
-    overlay.className = 'stream-overlay';
+    const hlsUrl = `http://10.1.10.144:8888/${path}/index.m3u8`;
+    const webrtcUrl = `http://10.1.10.144:8889/${path}`;
 
-    // 3. Добавляем оба элемента в контейнер
-    streamContainer.appendChild(iframe);
-    streamContainer.appendChild(overlay);
+    if (isMobile) {
+        const video = document.createElement('video');
+        video.controls = true;
+        video.autoplay = true;
+        video.muted = true;
+        video.playsInline = true;
+        video.style.cssText = "width:100%;height:100%;object-fit:cover;border-radius:8px";
+
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            // iOS Safari — нативный HLS
+            video.src = hlsUrl;
+            video.load();
+        } else if (Hls.isSupported()) {
+            // Android Chrome — hls.js
+            const hlsPlayer = new Hls({
+                lowLatencyMode: false,
+                enableWorker: true,
+                liveSyncDurationCount: 2,
+                liveMaxLatencyDurationCount: 4,
+                maxBufferLength: 4,
+                maxMaxBufferLength: 8,
+                liveDurationInfinity: true,
+            });
+            hlsPlayer.loadSource(hlsUrl);
+            hlsPlayer.attachMedia(video);
+            hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
+                video.play().catch(e => console.warn('Autoplay blocked:', e));
+            });
+            hlsPlayer.on(Hls.Events.ERROR, (event, data) => {
+                console.error('HLS error:', data);
+            });
+        }
+
+        streamContainer.appendChild(video);
+
+    } else {
+        // 💻 ПК/ноутбук → WebRTC (iframe) — без изменений
+        const iframe = document.createElement('iframe');
+        iframe.src = webrtcUrl;
+        iframe.setAttribute('frameborder', '0');
+        iframe.setAttribute('allow', 'autoplay; camera; microphone');
+        iframe.setAttribute('allowfullscreen', '');
+        iframe.style.cssText = "width:100%;height:100%;border:none;border-radius:8px";
+
+        const overlay = document.createElement('div');
+        overlay.className = 'stream-overlay';
+
+        streamContainer.appendChild(iframe);
+        streamContainer.appendChild(overlay);
+    }
+}
+
+if (cameraSelect && streamContainer) {
+    cameraSelect.addEventListener('change', function() {
+        loadCameraStream(this.value);
+    });
+    loadCameraStream(cameraSelect.value);
+} else {
+    console.error("Could not find camera select or stream container.");
 }
 
 // Проверяем, что элементы существуют
